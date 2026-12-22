@@ -18,7 +18,7 @@ permissions:
 jobs:
   changes:
     name: 🔍 Detect changed paths
-    runs-on: "codebuild-ovp-runner-${{ github.run_id }}-${{ github.run_attempt }}"
+    runs-on: "codebuild-ovp-runner-${{ github.run_id }}-${{ github.run_attempt }}-medium"
     permissions:
       contents: read
       pull-requests: read   # paths-filter lists the PR files through the API
@@ -50,7 +50,7 @@ jobs:
     name: Analyze (${{ matrix.language }})
     needs: changes
     if: needs.changes.outputs.code == 'true' || github.event_name == 'schedule'
-    runs-on: "codebuild-ovp-runner-${{ github.run_id }}-${{ github.run_attempt }}"
+    runs-on: "codebuild-ovp-runner-${{ github.run_id }}-${{ github.run_attempt }}-medium"
     permissions:
       actions: read
       contents: read
