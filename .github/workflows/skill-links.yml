@@ -13,7 +13,7 @@ permissions:
 jobs:
   skill-links:
     name: 🔗 Check the app-builder skill's docs links
-    runs-on: "codebuild-ovp-runner-${{ github.run_id }}-${{ github.run_attempt }}-medium"
+    runs-on: "codebuild-ovp-runner-${{ github.run_id }}-${{ github.run_attempt }}-large"
     timeout-minutes: 10
     steps:
       - name: 📥 Check out the repo
