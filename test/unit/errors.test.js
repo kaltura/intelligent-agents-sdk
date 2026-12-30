@@ -58,6 +58,16 @@ test('errorFromOkBody maps INVALID_INSIGHT_SETTINGS to a machine-readable code',
   assert.equal(e.code, 'invalid_insight_settings');
 });
 
+test('errorFromResponse maps a 400 that carries INVALID_INSIGHT_SETTINGS in the body code only', () => {
+  const e = errorFromResponse({
+    status: 400, path: '/lifecycle/create',
+    body: { objectType: 'KalturaAPIException', code: 'INVALID_INSIGHT_SETTINGS', message: 'Insight settings not found for partner 123: 000000000000000000000000' },
+  });
+  assert.equal(e.code, 'invalid_insight_settings');
+  assert.equal(e.status, 400);
+  assert.match(e.detail, /Insight settings not found/);
+});
+
 test('errorFromOkBody maps LIFECYCLE_RULE_NOT_FOUND to lifecycle_rule_not_found and keeps the upstream title', () => {
   const e = errorFromOkBody(
     { objectType: 'KalturaAPIException', code: 'LIFECYCLE_RULE_NOT_FOUND', message: 'Rule 000000000000000000000000 not found' },
