@@ -444,14 +444,20 @@ export class Threads {
   }
 
   /**
-   * Wipe a thread's `thread_metadata` entirely (drops `analysis`; today
-   * `analysis` is the only field this object holds, so there is nothing else
-   * to lose). WRITE, idempotent.
+   * Set every key in a thread's `thread_metadata.analysis` to `null`. WRITE,
+   * idempotent. The keys stay, with `null` values: an update merges keys and
+   * removes none. This is an analysis update, so lifecycle rules on
+   * `analysis_updated` that watch those keys run. Reads the thread first. When
+   * no key holds a value, it writes nothing and returns the thread as read.
    * @param {string} id @param {string} ks
+   * @returns {Promise<{id:string, title:string, status:number, created_at:string, updated_at:string, user_id:string, partner_id:number, agent_id?:string, context_id?:string, origin:number, thread_metadata:{analysis?:object}, [key:string]:*}>} the thread.
    */
   async clearAnalysis(id, ks) {
     this._.assertUserOrAdmin(ks, 'threads.clearAnalysis');
-    return (await this._.genie('v1/thread/update', { id, thread_metadata: {} }, ks)).data;
+    const thread = await this.get(id, ks);
+    const analysis = /** @type {Record<string, unknown>} */ (thread?.thread_metadata?.analysis || {});
+    const keys = Object.keys(analysis).filter((k) => analysis[k] !== null);
+    return keys.length ? this.setAnalysis(id, Object.fromEntries(keys.map((k) => [k, null])), ks) : thread;
   }
 
   /**

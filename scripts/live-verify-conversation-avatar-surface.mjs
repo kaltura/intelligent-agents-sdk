@@ -86,9 +86,9 @@ try {
   const analyzed = await kaltura.threads.setAnalysis(threadId, { ci_probe: runId }, admin);
   record('threads.setAnalysis', analyzed?.thread_metadata?.analysis?.ci_probe === runId, { analysis: analyzed?.thread_metadata?.analysis });
 
-  const cleared = await kaltura.threads.clearAnalysis(threadId, admin);
-  const analysisGone = !cleared?.thread_metadata?.analysis || Object.keys(cleared.thread_metadata.analysis).length === 0;
-  record('threads.clearAnalysis', analysisGone, { thread_metadata: cleared?.thread_metadata });
+  await kaltura.threads.clearAnalysis(threadId, admin);
+  const clearedAnalysis = (await kaltura.threads.get(threadId, admin))?.thread_metadata?.analysis;
+  record('threads.clearAnalysis', clearedAnalysis?.ci_probe === null && Object.values(clearedAnalysis).every((v) => v === null), { analysis: clearedAnalysis });
 
   // ── Feedback#add / list ──────────────────────────────────────────────────
   const feedback = await kaltura.feedback.add({ message_id: messageId, is_positive: true, comment: 'ci live-verify' }, conv);

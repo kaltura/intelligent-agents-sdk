@@ -245,7 +245,7 @@ try {
           transcript: typeof transcript?.data === 'string' && transcript.data.length > 0,
           renamed: renamed?.title === title,
           analysisSet: set?.thread_metadata?.analysis?.lv === label,
-          analysisCleared: !cleared?.thread_metadata?.analysis,
+          analysisCleared: Object.values(cleared?.thread_metadata?.analysis || {}).every((v) => v === null),
           messageGet: msg?.id === msgId,
           ...(withShare ? { shareId: !!shared?.newMessageId } : {}),
         };
