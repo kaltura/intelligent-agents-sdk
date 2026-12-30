@@ -96,7 +96,7 @@ jobs:
         run: |
           set -euo pipefail
           git apply --index "${RUNNER_TEMP}/docs.patch"
-          if git diff --cached --name-only | grep -Ev '^(src/|package\.json$)'; then
+          if git diff --cached --no-renames --name-only | grep -Ev '^(src/|package\.json$)'; then
             echo "::error::the patch touches files outside src/ and package.json"
             exit 1
           fi
