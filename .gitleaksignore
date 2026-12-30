@@ -1,0 +1,4 @@
+# Fake values in unit tests that check secrets are redacted from error messages.
+1fb5dc39ce3ca34d22633030f1f4c32004b424e8:test/unit/error-details.test.js:generic-api-key:102
+21d4fd61d0838df9db20edf64053de0d2bbc7526:test/unit/errors.test.js:generic-api-key:107
+21d4fd61d0838df9db20edf64053de0d2bbc7526:test/unit/errors.test.js:generic-api-key:114
