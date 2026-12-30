@@ -52,6 +52,7 @@ jobs:
               - 'package-lock.json'
               - '.github/workflows/ci.yml'
               - '.github/actions/**'
+              - '.github/ci-tools/**'
             code:
               - 'src/**'
               - 'test/**'
@@ -69,6 +70,7 @@ jobs:
               - 'eslint.config.*'
               - '.github/workflows/ci.yml'
               - '.github/actions/**'
+              - '.github/ci-tools/**'
 
   test:
     name: 🧪 Test suite
