@@ -191,11 +191,11 @@ jobs:
     env:
       TAG: ${{ needs.build.outputs.tag }}
     steps:
-      - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # No checkout: the entry points come from package.json inside the released tarball.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          ref: ${{ needs.build.outputs.sha }}
-          persist-credentials: false
+          name: release
+          path: dist
 
       - name: 🟢 Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -205,6 +205,8 @@ jobs:
 
       - name: 🌐 Smoke-test jsDelivr GitHub-CDN URLs for this tag
         run: |
+          name="intelligent-agents-sdk-${TAG}"
+          tar -xzOf "dist/${name}.tar.gz" "${name}/package.json" > "${RUNNER_TEMP}/package.json"
           # Derive the entry-point list from package.json's exports map so a new
           # export can never ship without CDN coverage (issue #85 — chroma-key was
           # missing from a hand-maintained copy of this list). Wildcard subpaths
@@ -213,7 +215,7 @@ jobs:
           while IFS= read -r path; do
             ENTRY_POINTS+=("$path")
           done < <(node -e '
-            const { exports: map } = require("./package.json");
+            const { exports: map } = require(process.env.RUNNER_TEMP + "/package.json");
             for (const target of Object.values(map)) {
               if (!target.includes("*")) console.log(target.replace(/^\.\//, ""));
             }
@@ -274,7 +276,6 @@ jobs:
       - name: 📥 Check out the repo with full history (the script reads files from the tag with git show)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.build.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -300,7 +301,7 @@ jobs:
           MINOR="${V%.*}"
           # The purge API takes at most 100 paths per request, so send batches of 50.
           for ref in latest "$MAJOR" "$MINOR"; do
-            { git ls-files src; echo package.json; } \
+            { git ls-tree -r --name-only "$TAG" -- src; echo package.json; } \
               | jq -R --arg ref "$ref" '"/gh/kaltura/intelligent-agents-sdk@" + $ref + "/" + .' \
               | jq -s -c '[_nwise(50)][] | {path: .}' \
               | while IFS= read -r body; do
