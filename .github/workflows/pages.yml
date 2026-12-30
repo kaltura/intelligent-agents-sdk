@@ -5,10 +5,7 @@ on:
     branches: [gh-pages-src]
   workflow_dispatch: {}
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: pages
@@ -16,20 +13,28 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 20
-      - run: npm ci
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       # Also emits `SDK_TAG=vX.Y.Z` on stdout; the grep turns it into a step
       # output so the SDK checkout below is pinned to the exact tag the site
       # loads from jsDelivr (the build and the e2e tests import from that checkout).
       - id: sdk
         run: node scripts/check-sdk-pin-sync.mjs | tee /dev/stderr | grep '^SDK_TAG=' >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           repository: kaltura/intelligent-agents-sdk
           ref: ${{ steps.sdk.outputs.SDK_TAG }}
           path: .sdk-checkout
@@ -48,7 +53,11 @@ jobs:
           path: _site
   deploy:
     needs: build
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
