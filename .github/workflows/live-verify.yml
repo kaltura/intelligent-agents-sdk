@@ -1097,7 +1097,7 @@ jobs:
           node scripts/live-step.mjs --log live-verify-mcp-verify-output.log -- node scripts/live-verify-mcp.mjs --target=nvp1 --phase=verify
 
       - name: Resources · MCP servers · clean up provisioned intellects
-        if: ${{ always() && steps.setup.outcome == 'success' && (needs.changes.outputs.all == 'true' || needs.changes.outputs['mcp'] == 'true') }}
+        if: ${{ always() && steps.live_verify_mcp.outcome != 'skipped' }}
         timeout-minutes: 15
         env:
           NVP1_AGENTIC_PARTNER_ID: ${{ secrets.AGENTIC_PARTNER_ID }}
