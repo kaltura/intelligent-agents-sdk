@@ -1,0 +1,4 @@
+self-hosted-runner:
+  labels:
+    - ubuntu-24-x64-zb
+    - ubuntu-24-arm64-zb
