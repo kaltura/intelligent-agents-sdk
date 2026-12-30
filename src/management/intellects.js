@@ -90,7 +90,7 @@ export class Intellects {
    * `{{ plan }}`) throws `bad_request` before the write. `add`, `create`,
    * `update` and `intellectConfig.patch` check only that. `setPrompts` runs the
    * full lint instead.
-   * @param {object} body {type,status,prompts?,base_directive?,glossary?,capabilities?,knowledge_ids?,tool_ids?,user_properties_forms?,secrets?}
+   * @param {object} body {type,status,prompts?,base_directive?,glossary?,capabilities?,knowledge_ids?,tool_ids?,initialized_variables?,secrets?}
    * @param {string} ks
    */
   async add(body, ks) {

@@ -21,7 +21,7 @@ Set capabilities **at intellect creation** (the agent's configuration). Do not c
 | `avatar_show_content` | **OFF** | prompt | (avatar visual push) | None |
 | `use_knowledge_base` | **ON** | tool | (feeds `sources`) | `async_search_knowledge_base` RAG |
 
-The structured data-collection form (`user-properties-form`) is configured via the intellect's `user_properties_forms` field, not a boolean capability. On the wire this field is a LIST of `{call_stage, properties:[{key,type}]}` forms. `setUserPropertiesForms` accepts a single form object and wraps it into a one-element list.
+Structured data forms are configured with `intellectConfig.setUserPropertiesForms`, not a boolean capability. See [Structured data forms](../STRUCTURED-DATA-FORMS.md).
 
 Every capability and its default is listed in [Configure an Intellect](../api/build/intellect.md#configure-an-intellect).
 

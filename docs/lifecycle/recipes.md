@@ -156,7 +156,7 @@ node examples/lifecycle-insights-and-email.mjs
 | `insightSettings.create` throws `bad_request` for a missing `prompt` | Every `InsightSettings` entity needs a `prompt` | See [InsightSettings](README.md#insightsettings-reusable-insight-definitions) |
 | You want to change the built-in `SUMMARY` insight's prompt | No field changes it. See [Every session already gets a SUMMARY](README.md#every-session-already-gets-a-summary-for-free) | Give your own insight settings distinct `key`s and use those instead |
 | A rule saved fine but nothing happens, or you inherited a partner's rules | A setting, template or agent the rule points at was deleted or disabled after it was saved | Run `mgmt.lifecycle.audit(ks)`. Every finding names the rule and the fix. See [Audit your rules](README.md#audit-your-rules) |
-| You create a `triggerDtcKai` rule and expect to pass fields on the action | It takes no caller-supplied fields. See [The action types](README.md#the-action-types) | Configure `intellectConfig.user_properties_forms` on the intellect instead; leave the action `{actionType:'triggerDtcKai'}` |
+| You create a `triggerDtcKai` rule and expect to pass fields on the action | It takes no caller-supplied fields. See [The action types](README.md#the-action-types) | Use `triggerInsightSettingsKai` with one insight setting per field |
 
 ---
 

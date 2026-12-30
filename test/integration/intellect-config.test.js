@@ -397,68 +397,81 @@ test('intellectConfig.listSecretNames returns names only (never values)', async 
   assert.ok(!JSON.stringify(r).includes('sk_'), 'no values present');
 });
 
-test('intellectConfig.setUserPropertiesForms + clearUserPropertiesForms write the LIST wire shape', async () => {
-  const { cfg, f } = mkMgmt([getDto(), updateEcho]);
-  await cfg.setUserPropertiesForms(1481, [{ callStage: 'middle', properties: [{ key: 'email', type: 'str' }] }], ADMIN);
-  let sent = f.calls.find((c) => c.url.includes('/v1/intellect/update')).body;
-  assert.deepEqual(sent.user_properties_forms, [{ call_stage: 'middle', properties: [{ key: 'email', type: 'str' }] }]);
-  f.calls.length = 0;
-  await cfg.clearUserPropertiesForms(1481, ADMIN);
-  sent = f.calls.find((c) => c.url.includes('/v1/intellect/update')).body;
-  assert.equal(sent.user_properties_forms, null);
-});
+const storedForm = (over) => ({ id: 3, title: 'Demo', secondary_title: 'Sub', purpose: null, properties: [{ key: 'email', type: 'email' }], ...over });
+const stored = (...forms) => getDto({ initialized_variables: { company: 'Acme', user_properties_forms: forms } });
+const varsSent = (f) => f.calls.find((c) => c.url.includes('/v1/intellect/update')).body.initialized_variables;
+const formsSent = (f) => varsSent(f).user_properties_forms;
 
-const storedForm = (over) => ({ id: 3, call_stage: 'start', title: '', secondary_title: '', properties: [{ key: 'email', type: 'str' }], ...over });
-const formsSent = (f) => f.calls.find((c) => c.url.includes('/v1/intellect/update')).body.user_properties_forms;
-
-test('intellectConfig.setUserPropertiesForms keeps the stored id for the same stage when id is omitted', async () => {
-  const { cfg, f } = mkMgmt([getDto({ user_properties_forms: [storedForm()] }), updateEcho]);
-  await cfg.setUserPropertiesForms(1481, [{ callStage: 'start', title: 'New', secondaryTitle: 'Sub', properties: [{ key: 'email' }] }], ADMIN);
-  assert.deepEqual(formsSent(f), [{ call_stage: 'start', properties: [{ key: 'email', type: 'str' }], title: 'New', secondary_title: 'Sub', id: 3 }]);
+test('intellectConfig.setUserPropertiesForms writes initialized_variables and keeps the other variables', async () => {
+  const { cfg, f } = mkMgmt([getDto({ initialized_variables: { company: 'Acme' } }), updateEcho]);
+  await cfg.setUserPropertiesForms(1481, [{ title: 'Demo', properties: [{ key: 'email', type: 'email' }] }], ADMIN);
+  assert.deepEqual(varsSent(f), { company: 'Acme', user_properties_forms: [{ title: 'Demo', properties: [{ key: 'email', type: 'email' }] }] });
   assert.equal(f.calls.length, 2, 'one read, one write');
 });
 
-test('intellectConfig.setUserPropertiesForms sends an explicit id unchanged', async () => {
-  const { cfg, f } = mkMgmt([getDto({ user_properties_forms: [storedForm()] }), updateEcho]);
-  await cfg.setUserPropertiesForms(1481, [{ callStage: 'start', id: 7, properties: [{ key: 'email' }] }], ADMIN);
-  assert.equal(formsSent(f)[0].id, 7);
+test('intellectConfig.setUserPropertiesForms works when initialized_variables is null', async () => {
+  const { cfg, f } = mkMgmt([getDto({ initialized_variables: null }), updateEcho]);
+  await cfg.setUserPropertiesForms(1481, { properties: [{ key: 'email' }] }, ADMIN);
+  assert.deepEqual(varsSent(f), { user_properties_forms: [{ properties: [{ key: 'email', type: 'text' }] }] });
 });
 
-test('intellectConfig.setUserPropertiesForms does not guess an id when two stored forms share a stage', async () => {
-  const { cfg, f } = mkMgmt([getDto({ user_properties_forms: [storedForm({ id: 3 }), storedForm({ id: 4 })] }), updateEcho]);
-  await cfg.setUserPropertiesForms(1481, [{ callStage: 'start', properties: [{ key: 'email' }] }], ADMIN);
+test('intellectConfig.clearUserPropertiesForms removes the forms and keeps the other variables', async () => {
+  const { cfg, f } = mkMgmt([stored(storedForm()), updateEcho]);
+  await cfg.clearUserPropertiesForms(1481, ADMIN);
+  assert.deepEqual(varsSent(f), { company: 'Acme' });
+});
+
+test('intellectConfig.setUserPropertiesForms keeps the stored id of the form with the same title', async () => {
+  const { cfg, f } = mkMgmt([stored(storedForm(), storedForm({ id: 9, title: 'Other' })), updateEcho]);
+  await cfg.setUserPropertiesForms(1481, [{ title: 'Demo', properties: [{ key: 'phone', type: 'phone' }] }], ADMIN);
+  assert.equal(formsSent(f)[0].id, 3);
+});
+
+test('intellectConfig.setUserPropertiesForms matches a form without a title by its field keys', async () => {
+  const { cfg, f } = mkMgmt([stored(storedForm({ properties: [{ key: 'a' }, { key: 'b' }] }), storedForm({ id: 9 })), updateEcho]);
+  await cfg.setUserPropertiesForms(1481, [{ properties: [{ key: 'b' }, { key: 'a', required: true }] }], ADMIN);
+  assert.equal(formsSent(f)[0].id, 3);
+});
+
+test('intellectConfig.setUserPropertiesForms sends an explicit id unchanged and does not reuse it', async () => {
+  const { cfg, f } = mkMgmt([stored(storedForm()), updateEcho]);
+  await cfg.setUserPropertiesForms(1481, [
+    { id: 3, title: 'New', properties: [{ key: 'a' }] },
+    { title: 'Demo', properties: [{ key: 'b' }] },
+  ], ADMIN);
+  assert.equal(formsSent(f)[0].id, 3);
+  assert.ok(!('id' in formsSent(f)[1]));
+});
+
+test('intellectConfig.setUserPropertiesForms does not guess an id when the match is not one to one', async () => {
+  const two = mkMgmt([stored(storedForm({ id: 3 }), storedForm({ id: 4 })), updateEcho]);
+  await two.cfg.setUserPropertiesForms(1481, [{ title: 'Demo', properties: [{ key: 'a' }] }], ADMIN);
+  assert.ok(!('id' in formsSent(two.f)[0]));
+
+  const same = mkMgmt([stored(storedForm()), updateEcho]);
+  await same.cfg.setUserPropertiesForms(1481, [
+    { title: 'Demo', properties: [{ key: 'a' }] },
+    { title: 'Demo', properties: [{ key: 'b' }] },
+  ], ADMIN);
+  assert.ok(formsSent(same.f).every((x) => !('id' in x)));
+});
+
+test('intellectConfig.setUserPropertiesForms ignores a stored id that is not a non-negative integer', async () => {
+  const { cfg, f } = mkMgmt([stored(storedForm({ id: null })), updateEcho]);
+  await cfg.setUserPropertiesForms(1481, [{ title: 'Demo', properties: [{ key: 'a' }] }], ADMIN);
   assert.ok(!('id' in formsSent(f)[0]));
-});
-
-test('intellectConfig.setUserPropertiesForms does not guess an id when two new forms share a stage', async () => {
-  const { cfg, f } = mkMgmt([getDto({ user_properties_forms: [storedForm()] }), updateEcho]);
-  await cfg.setUserPropertiesForms(1481, [
-    { callStage: 'start', properties: [{ key: 'a' }] },
-    { callStage: 'start', properties: [{ key: 'b' }] },
-  ], ADMIN);
-  assert.ok(formsSent(f).every((x) => !('id' in x)));
-});
-
-test('intellectConfig.setUserPropertiesForms ignores a stored id that is not a non-negative integer or a stage with no match', async () => {
-  const { cfg, f } = mkMgmt([getDto({ user_properties_forms: [storedForm({ id: 'x' }), storedForm({ id: 5, call_stage: 'end' })] }), updateEcho]);
-  await cfg.setUserPropertiesForms(1481, [
-    { callStage: 'start', properties: [{ key: 'a' }] },
-    { callStage: 'middle', properties: [{ key: 'b' }] },
-  ], ADMIN);
-  assert.ok(formsSent(f).every((x) => !('id' in x)));
-});
-
-test('intellectConfig.setUserPropertiesForms sends no id when stored forms are null', async () => {
-  const { cfg, f } = mkMgmt([getDto({ user_properties_forms: null }), updateEcho]);
-  await cfg.setUserPropertiesForms(1481, [{ callStage: 'start', properties: [{ key: 'email' }] }], ADMIN);
-  assert.deepEqual(formsSent(f), [{ call_stage: 'start', properties: [{ key: 'email', type: 'str' }] }]);
-  assert.equal(f.calls.length, 2);
 });
 
 test('intellectConfig.setUserPropertiesForms validates before any network call', async () => {
   const { cfg, f } = mkMgmt([getDto(), updateEcho]);
-  await assert.rejects(() => cfg.setUserPropertiesForms(1481, [{ callStage: 'start', title: 5, properties: [{ key: 'a' }] }], ADMIN), (e) => e.code === 'bad_request');
+  await assert.rejects(() => cfg.setUserPropertiesForms(1481, [{ title: 5, properties: [{ key: 'a' }] }], ADMIN), (e) => e.code === 'bad_request');
   assert.equal(f.calls.length, 0);
+});
+
+test('intellectConfig.patch writes initialized_variables', async () => {
+  const { cfg, f } = mkMgmt([getDto(), updateEcho]);
+  await cfg.patch(1481, { initialized_variables: { company: 'Acme' } }, ADMIN);
+  assert.deepEqual(varsSent(f), { company: 'Acme' });
 });
 
 test('intellectConfig.setMetadata patches only the supplied row fields', async () => {

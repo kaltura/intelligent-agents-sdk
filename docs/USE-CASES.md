@@ -33,5 +33,5 @@ Each use case maps to a runnable script or example in this repo, or the equivale
 |---------|-----------|
 | Knowledge-grounded support bot | UC-3 + `capabilities.use_knowledge_base:on` + [§ Ground the Agent](api/build/knowledge-rag.md#ground-the-agent-in-your-content-rag) |
 | Multi-brand personas | UC-5 (voice) + UC-2 (`{{locale}}` var) |
-| Lead-capture avatar | UC-7 + `user_properties_forms` |
+| Lead-capture avatar | UC-7 + [structured data forms](STRUCTURED-DATA-FORMS.md) |
 | Scheduled / proactive avatar | UC-7 + your scheduler calls `session.speak(text)` on the `KalturaAvatarSession` |

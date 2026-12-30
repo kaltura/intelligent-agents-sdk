@@ -42,7 +42,7 @@ You can create four `actionType` values. `match` output can also list built-in r
 |---|---|---|
 | `triggerInsightSettingsKai` | Runs an LLM over the conversation and writes back the insights named in `insightSettingsIds`. Each id points at a reusable [`InsightSettings`](#insightsettings-reusable-insight-definitions) entity you defined ahead of time | Whenever you need a specific piece of structured data pulled out of a conversation: a topic tag for a dashboard, a lead-quality score, a recommended next step. |
 | `sendInsightEmail` | Sends an email to a Kaltura user, filling an email template from the thread's already-extracted insight values | Whenever a human needs to know the moment a specific insight is ready, e.g. alert a support lead as soon as a conversation's analysis lands. |
-| `triggerDtcKai` | Takes no fields of your own. Turns each of the target intellect's configured lead-capture form fields (`intellectConfig.user_properties_forms`, e.g. name/company/email) into its own insight. It does nothing when none are configured | Whenever you already collect lead-capture fields on an intellect and want each one to also land as a conversation insight, with no per-field setup. |
+| `triggerDtcKai` | Takes no fields of your own. Do not rely on it to turn form fields into insights | Use `triggerInsightSettingsKai` with one insight setting per field. |
 | `createBadges` | Gives the conversation's user a badge with a score, read from the insight keys the badges name | Whenever a conversation should earn the user something, e.g. a badge for passing a quiz the agent ran |
 
 **`triggerInsightSettingsKai`** takes `{ insightSettingsIds: string[] }`, up to 20 ids, each referencing an `InsightSettings` entity created via `mgmt.insightSettings.create()`. An id that doesn't exist, or isn't owned by your partner, is rejected on create/update with a 400. Only ids whose insight setting has `status:'active'` produce an insight. A `disabled` one is skipped.
@@ -209,7 +209,7 @@ const report = await mgmt.lifecycle.audit(ks, { agentIds: ['<agent-uuid>'] }); /
 | `changed_keys_unproduced` | warn | The `changed_keys` filter waits for a key no active rule on those agents writes |
 | `template_missing_or_deleted` | error | The pinned `templateId` does not exist or is deleted |
 | `template_tokens_unproduced` | warn | The template or preset needs a key no active rule on those agents writes |
-| `dtc_without_forms` | warn | `triggerDtcKai` on an agent whose intellect has no `user_properties_forms` |
+| `dtc_without_forms` | warn | `triggerDtcKai` on an agent whose intellect has no `initialized_variables.user_properties_forms` |
 | `rule_disabled` | info | The rule is not active. It gets no other finding |
 
 The key checks (`changed_keys_unproduced`, `template_tokens_unproduced`, `badge_key_unproduced`) are skipped for agents covered by an active `triggerDtcKai` rule, because the keys it writes are not documented. Templates live on the Messaging host. If the target has none, the template checks are skipped and the report says `skipped: ['templates']`.

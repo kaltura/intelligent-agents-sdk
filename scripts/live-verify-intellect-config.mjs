@@ -18,7 +18,7 @@
  *      listSecretNames                          — confirms the name, never the value
  *      secrets cleanup                          — replaceAll({}) removes it, re-verified gone
  *   9  setUserPropertiesForms([{...}])         — minimal schema-valid form
- *      clearUserPropertiesForms                 — sets it back to null
+ *      clearUserPropertiesForms                 — removes it, other initialized variables stay
  *  10  setAllowClientVariables(true/false)     — toggles the request_vars gate
  *  11  setMetadata({name, description, tags})  — row metadata, no config.* write
  *  12  setKnowledgeIds([])                     — empty list, no real Knowledge record needed
@@ -169,17 +169,22 @@ try {
   const listNames = await kaltura.intellectConfig.listSecretNames(configId, admin);
   check('8-list-secret-names-contains-scratch', listNames.names.includes(SECRET_NAME), { names: listNames.names });
 
-  // 9: setUserPropertiesForms — minimal schema-valid form, then clear.
-  const propsForm = await kaltura.intellectConfig.setUserPropertiesForms(configId, {
-    callStage: 'end',
-    properties: [{ key: 'satisfaction', type: 'str' }],
-  }, admin);
-  check('9-set-user-properties-forms', !!propsForm.result, { sent: propsForm.sent?.user_properties_forms });
-  const describeAfterForms = await kaltura.intellectConfig.describe(configId, admin);
-  const formsEcho = describeAfterForms.editable.user_properties_forms;
-  check('9-user-properties-forms-persisted', Array.isArray(formsEcho) && formsEcho.length === 1 && formsEcho[0].call_stage === 'end', { formsEcho });
+  // 9: setUserPropertiesForms — minimal schema-valid form, then clear. Another initialized variable must survive both.
+  await kaltura.intellectConfig.patch(configId, { initialized_variables: { sdk_scratch: RUN_TAG } }, admin);
+  const form = { title: 'Feedback', purpose: 'Ask when the conversation ends.', properties: [{ key: 'satisfaction', type: 'text' }] };
+  const propsForm = await kaltura.intellectConfig.setUserPropertiesForms(configId, form, admin);
+  check('9-set-user-properties-forms', !!propsForm.result, { sent: propsForm.sent?.initialized_variables });
+  const readVars = async () => /** @type {any} */ ((await kaltura.intellectConfig.describe(configId, admin)).editable.initialized_variables) || {};
+  const afterSet = await readVars();
+  const formsEcho = afterSet.user_properties_forms;
+  check('9-user-properties-forms-persisted', Array.isArray(formsEcho) && formsEcho.length === 1 && formsEcho[0].title === 'Feedback' && Number.isInteger(formsEcho[0].id) && afterSet.sdk_scratch === RUN_TAG, { afterSet });
+  await kaltura.intellectConfig.setUserPropertiesForms(configId, { ...form, properties: [{ key: 'comment' }] }, admin);
+  const afterEdit = await readVars();
+  check('9-edited-form-keeps-its-id', afterEdit.user_properties_forms?.[0]?.id === formsEcho?.[0]?.id, { before: formsEcho, after: afterEdit.user_properties_forms });
   const propsFormClear = await kaltura.intellectConfig.clearUserPropertiesForms(configId, admin);
-  check('9-clear-user-properties-forms', !!propsFormClear.result, { sent: propsFormClear.sent?.user_properties_forms });
+  check('9-clear-user-properties-forms', !!propsFormClear.result, { sent: propsFormClear.sent?.initialized_variables });
+  const afterClear = await readVars();
+  check('9-clear-keeps-other-variables', !afterClear.user_properties_forms?.length && afterClear.sdk_scratch === RUN_TAG, { afterClear });
 
   // 10: setAllowClientVariables — toggles the request_vars gate.
   const allowVarsOn = await kaltura.intellectConfig.setAllowClientVariables(configId, true, admin);

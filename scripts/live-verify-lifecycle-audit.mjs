@@ -173,7 +173,8 @@ try {
   // A DTC rule may write any key, so key checks on its agent are skipped. It goes in after the key checks above.
   // It only flags an intellect with no forms. A fresh scratch intellect has none.
   const intellect = await kaltura.intellects.get(stack.configId, admin.ks);
-  const hasForms = Array.isArray(intellect.user_properties_forms) && intellect.user_properties_forms.length > 0;
+  const forms = intellect.initialized_variables?.user_properties_forms;
+  const hasForms = Array.isArray(forms) && forms.length > 0;
   await plant('dtc', { eventType: 'session_ended', eventConditions: scope(agentId), action: { actionType: 'triggerDtcKai' } }, hasForms ? [] : ['dtc_without_forms']);
   const withDtc = await kaltura.lifecycle.audit(admin.ks, { agentIds: [agentId] });
   if (want.dtc) expectCodes('3-planted', withDtc.findings, { dtc: want.dtc });

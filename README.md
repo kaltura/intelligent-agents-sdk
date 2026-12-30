@@ -1217,7 +1217,7 @@ await mgmt.knowledge.deleteRecord(rec.id, ks, { confirmPermanent: true });
 | [docs/DYNAMIC-DATA-INJECTION.md](docs/DYNAMIC-DATA-INJECTION.md) | `request_vars`, the app-supplied context channel: merge and persistence semantics, `page_context`, and when to nudge with `speak()` |
 | [docs/EXTERNAL-API-INTEGRATIONS.md](docs/EXTERNAL-API-INTEGRATIONS.md) | Wiring an agent-called tool to a durable write against your own external API (CRM, spreadsheet, ticketing) |
 | [docs/MCP-INTEGRATIONS.md](docs/MCP-INTEGRATIONS.md) | Wiring a whole MCP server's tool surface at once |
-| [docs/STRUCTURED-DATA-FORMS.md](docs/STRUCTURED-DATA-FORMS.md) | Collecting typed fields from the user mid-conversation (`user_properties_forms`): schema, rendering, where submitted values go |
+| [docs/STRUCTURED-DATA-FORMS.md](docs/STRUCTURED-DATA-FORMS.md) | Collecting typed fields from the user mid-conversation: form config, answering the call, rendering |
 | [docs/VOICE-INPUT-MODES.md](docs/VOICE-INPUT-MODES.md) | Choosing open-mic or push-to-talk, and the UX, accessibility and safety details around each |
 | [docs/START-THE-CONVERSATION.md](docs/START-THE-CONVERSATION.md) | Choosing the first turn: scripted template opening or silent opening (`SILENT_OPENING`) + `kickoff`, the preset-question pattern, what fires on the wire, the `speak()` hold |
 | [docs/lifecycle/README.md](docs/lifecycle/README.md) | Event-driven rules: reference and [recipe](docs/lifecycle/recipes.md) to auto-summarize conversations and email a human when analysis lands |

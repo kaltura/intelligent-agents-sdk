@@ -100,9 +100,9 @@ const TABLE = [
   ['template_tokens_unproduced: template needs a key nobody writes', emailRule({ eventConditions: scope('a1'), action: { actionType: 'sendInsightEmail', recipients: ['u1'], templateId: 't1' } }), { emailTemplates: [{ ...TEMPLATE, msgParamsMap: { ...TEMPLATE.msgParamsMap, MISSING: { type: 'String' } } }] }, ['email_unfiltered', 'template_tokens_unproduced']],
   ['template_tokens_unproduced: auto-filled and non-String tokens are ignored', emailRule({ action: { actionType: 'sendInsightEmail', recipients: ['u1'], templateId: 't1' } }), {}, []],
   ['template_tokens_unproduced: preset needs TOPIC and CUSTOM', emailRule({ eventConditions: [...scope('a1'), changed('has_all', ['SUMMARY'])] }), {}, []],
-  ['dtc_without_forms: empty forms', dtcRule(), { intellects: { a1: { user_properties_forms: [] } } }, ['dtc_without_forms']],
+  ['dtc_without_forms: empty forms', dtcRule(), { intellects: { a1: { initialized_variables: { user_properties_forms: [] } } } }, ['dtc_without_forms']],
   ['dtc_without_forms: no forms field', dtcRule(), { intellects: { a1: {} } }, ['dtc_without_forms']],
-  ['dtc_without_forms: forms present', dtcRule(), { intellects: { a1: { user_properties_forms: [{ call_stage: 'start', properties: [{ key: 'name', type: 'str' }] }] } } }, []],
+  ['dtc_without_forms: forms present', dtcRule(), { intellects: { a1: { initialized_variables: { user_properties_forms: [{ properties: [{ key: 'name', type: 'text' }] }] } } } }, []],
   ['dtc_without_forms: unreadable intellect is not flagged', dtcRule(), { intellects: { a1: null } }, []],
   ['dtc_without_forms: skipped without intellects', dtcRule(), {}, []],
   ['createBadges: a badge on a produced key is clean', badgeRule(), {}, []],
@@ -295,7 +295,7 @@ test('lifecycle.audit fetches the intellect of each triggerDtcKai agent once, wi
     { agentId: 'a1', intellect: { id: 77 } }, { agentId: 'a2', intellect: { id: 77 } },
     { agentId: 'a-no-intellect' }, { agentId: 'a-unused', intellect: { id: 5 } },
   ];
-  const { mgmt, ff } = harness({ rules, agents, routes: [{ match: 'intellect/get', respond: () => ({ body: { id: 77, user_properties_forms: [] } }) }] });
+  const { mgmt, ff } = harness({ rules, agents, routes: [{ match: 'intellect/get', respond: () => ({ body: { id: 77, initialized_variables: { user_properties_forms: [] } } }) }] });
   const report = await mgmt.lifecycle.audit(ADMIN_KS);
   const gets = ff.calls.filter((c) => c.url.endsWith('intellect/get'));
   assert.equal(gets.length, 1, 'one get for the shared intellect, none for unused agents');

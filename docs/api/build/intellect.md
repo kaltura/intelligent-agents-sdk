@@ -116,7 +116,7 @@ const fields = await mgmt.application.getCustomPrompts(ks);
 | `skill_ids` | Skill references `{ id, mode, condition? }`. `mode` is one of `SKILL_MODES` (`adhoc`, `adhoc-save`, `preloaded`); `condition` is an optional [condition](#conditions) (e.g. `sys__avatar_enabled`). Partner-level Skill CRUD lives at `mgmt.skills`; link via `intellectConfig.setSkillIds`. Shared skills and unusable ids: [Skills](../management-operations.md#skills) |
 | `mcp_servers` | MCP server configs the intellect can call. Set via `intellectConfig.setMcpServers`. See [MCP-INTEGRATIONS.md](../../MCP-INTEGRATIONS.md) |
 | `secrets` | Named secrets for tool OAuth (write-only, masked on read) |
-| `user_properties_forms` | Structured-data forms the agent asks for. Set via `intellectConfig.setUserPropertiesForms`. Fields, types and titles: [STRUCTURED-DATA-FORMS.md](../../STRUCTURED-DATA-FORMS.md) |
+| `initialized_variables` | Request variables fixed on the intellect. `user_properties_forms` in it holds the structured-data forms: set them with `intellectConfig.setUserPropertiesForms`. See [STRUCTURED-DATA-FORMS.md](../../STRUCTURED-DATA-FORMS.md) |
 
 `temperature: 0` does not make replies repeatable. The same prompt can still return different text, so do not rely on it for fixed output.
 

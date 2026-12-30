@@ -4,8 +4,8 @@
  * objectType, eventConditions[], action}`, when a matching event
  * fires (e.g. a thread's `session_ended`), every active rule (including
  * preset rules you did not create, see {@link
- * Lifecycle#match}) is evaluated and its `action` runs. Four
- * action shapes are available to callers, passed through as plain objects
+ * Lifecycle#match}) is evaluated and its `action` runs. These four
+ * action shapes are documented here, passed through as plain objects
  * (not built by the SDK):
  *
  * - `{actionType:'triggerInsightSettingsKai', insightSettingsIds:string[]}`
@@ -21,10 +21,9 @@
  *   `session_ended` rule with this action type does nothing. A `recipients`
  *   entry can be a `{{path}}` into the event, e.g. `{{object.user_id}}`. The
  *   action has no `subject` field; set it in the template.
- * - `{actionType:'triggerDtcKai'}` — takes no caller-supplied fields.
- *   Extracts one insight per lead-capture field configured on the target
- *   intellect (`intellectConfig.user_properties_forms`) and is
- *   automatically skipped when none are configured.
+ * - `{actionType:'triggerDtcKai'}`: takes no caller-supplied fields. Do not
+ *   rely on it to turn form fields into insights. Use
+ *   `triggerInsightSettingsKai` with one insight setting per field.
  * - `{actionType:'createBadges', badges:Array<{badgeId:string,
  *   type:'boolean'|'numeric', score?:number, scoreAction?:'upsert'|'delta'}>}`:
  *   gives the conversation's user a badge. `badgeId` is the insight key
