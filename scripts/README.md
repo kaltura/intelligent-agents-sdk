@@ -247,9 +247,10 @@ Three entry points are easy to confuse. They do different things.
 
 | Workflow | Jobs |
 |---|---|
-| `ci.yml` | Offline tests with coverage, the 3-engine `avatar-media` matrix, the 3-engine `noise-suppressor` matrix, the Constitution verifier, lint/typecheck/circular, the docs gate, semgrep, workflow lint (actionlint) |
+| `ci.yml` | Offline tests with coverage, the 3-engine `avatar-media` matrix, the 3-engine `noise-suppressor` matrix, the Constitution verifier, lint/typecheck/circular, the docs gate, semgrep |
+| `security.yml` | On every PR, on `main` and weekly: CodeQL (JavaScript and workflow files), actionlint, zizmor, gitleaks over the full history |
 | `live-verify.yml` | One job per CI-run live script. Runs on manual dispatch, on every PR from a branch in this repo (only jobs whose paths changed), and in the merge queue (same path filter). Fork and Dependabot PRs get no secrets, so no live job runs there: a fork PR that touches live paths fails the `Live verification` check until a maintainer opens a replacement PR from a branch in this repo, and a Dependabot PR passes with a notice. A nightly schedule (03:00 UTC) runs every job and is the startup-KPI trend run |
-| `release.yml` | On a `v*.*.*` tag. Job `release`: release notes file check, docs manifest coverage, jsDelivr smoke test, npm install route test, create the GitHub Release, fire `generate-docs`. Job `distribution`: `npm run verify:distribution -- <tag>`, which checks the published jsDelivr tree matches the tag |
+| `release.yml` | By hand from `main`, with a version and `dry_run` (on by default). Job `build`: version and release notes checks, docs manifest coverage, release files. Job `publish` (`release` environment): build attestation, tag, GitHub Release. Then `smoke` (jsDelivr and npm install route), `distribution` (`npm run verify:distribution -- <tag>`, which checks the published jsDelivr tree matches the tag) and `docs-sync` (fires `generate-docs`) |
 
 Thirteen live scripts have no CI job (named under the script table). Run them by hand when you touch their surface.
 

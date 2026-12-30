@@ -1,0 +1,8 @@
+rules:
+  self-repository:
+    # actionlint 1.7.12 rejects the "$/" form. Keep "./" for the local composite actions.
+    disable: true
+  adhoc-packages:
+    ignore:
+      # The release smoke test installs the tag the way a user does, without a lockfile.
+      - release.yml

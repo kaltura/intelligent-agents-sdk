@@ -1,0 +1,3 @@
+# Regenerate requirements.txt after a change:
+#   uv pip compile --universal --python-version 3.12 --generate-hashes --no-header -o requirements.txt requirements.in
+semgrep==1.190.0

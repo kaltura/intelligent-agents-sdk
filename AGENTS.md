@@ -60,13 +60,13 @@ claude plugin validate ./app-builder-skill
 claude plugin eval ./app-builder-skill --allow-tools "WebFetch(domain:kaltura.github.io)" "Bash(node -v)" "Bash(git --version)" Write Edit
 ```
 
-Cases are in `app-builder-skill/evals/`. Add `--runs 1 --ablation none` for a quick pass. The eval sandbox blocks network access, so cases that need the docs (`chat-widget`, `csv-tool`, `deck-presenter`, `train-on-sdk`) can stop at Rule 0 and score low. For those, read the trace: a stop that names the block and still applies the Hard rules is correct. The real check is an install test: run `claude -p "..." --plugin-dir ./app-builder-skill` in an empty folder with network on, then confirm the code's imports resolve. When the Claude Code major version changes, re-read the plugin and agentskills.io docs and confirm `claude plugin validate` still passes. Bump the pinned `@anthropic-ai/claude-code` version in `ci.yml` at the same time.
+Cases are in `app-builder-skill/evals/`. Add `--runs 1 --ablation none` for a quick pass. The eval sandbox blocks network access, so cases that need the docs (`chat-widget`, `csv-tool`, `deck-presenter`, `train-on-sdk`) can stop at Rule 0 and score low. For those, read the trace: a stop that names the block and still applies the Hard rules is correct. The real check is an install test: run `claude -p "..." --plugin-dir ./app-builder-skill` in an empty folder with network on, then confirm the code's imports resolve. When the Claude Code major version changes, re-read the plugin and agentskills.io docs and confirm `claude plugin validate` still passes. Bump the locked `@anthropic-ai/claude-code` version in `.github/ci-tools/claude-code` at the same time.
 
 ## Release order
 
 1. Merge the SDK PR.
 2. Add any new manifest entries or ignores on `gh-pages-src`.
-3. Tag. The release workflow checks the release notes file, docs coverage, jsDelivr and the npm install route.
+3. Run the `Release` workflow on `main` (Actions → Release), first with `dry_run` on, then off. It checks the release notes file and docs coverage, creates the tag and the GitHub Release, then checks jsDelivr and the npm install route. Never push a release tag by hand.
 4. Merge the docs site sync PR.
 5. Bump the SDK pin in Nova (`docs-site-avatar`).
 

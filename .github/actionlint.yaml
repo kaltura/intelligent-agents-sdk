@@ -1,7 +1,7 @@
 self-hosted-runner:
-  # GitHub-hosted label newer than the bundled actionlint runner list.
   labels:
-    - ubuntu-26.04
+    - ubuntu-24-x64-zb
+    - ubuntu-24-arm64-zb
 paths:
   .github/workflows/live-verify.yml:
     ignore:

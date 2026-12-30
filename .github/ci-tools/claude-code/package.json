@@ -1,0 +1,8 @@
+{
+  "name": "ci-claude-code",
+  "private": true,
+  "description": "Locked Claude Code CLI that ci.yml uses to validate the plugin manifests.",
+  "devDependencies": {
+    "@anthropic-ai/claude-code": "2.1.292"
+  }
+}
