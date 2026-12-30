@@ -2,7 +2,8 @@ name: security
 
 on:
   pull_request:
-  # The weekly scan runs from main: scheduled runs only work on the default branch.
+  # No schedule here: GitHub only runs schedules on the default branch. The weekly
+  # gitleaks run on main reads every branch, this one included.
   push:
     branches: [gh-pages-src]
 
