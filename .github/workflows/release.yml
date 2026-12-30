@@ -7,8 +7,11 @@ name: Release
 # asset is never moved or overwritten. Does NOT publish to npm (disabled by
 # design; jsDelivr serves this repo's raw files straight from the tag).
 #
-# Only the publish job can write the Release. It uses the `release` environment
-# and runs no code from the repo.
+# Only two jobs can write the Release: publish and flag-failure. Both use the
+# `release` environment and run no code from the repo. flag-failure runs only
+# when a check fails after publishing, so it asks for a second approval.
+#
+# The jsDelivr and npm install checks need the tag, so a dry run skips them.
 on:
   workflow_dispatch:
     inputs:
@@ -17,7 +20,7 @@ on:
         required: true
         type: string
       dry_run:
-        description: Build and check only. Publish nothing.
+        description: Build and check only. Publish nothing (the CDN and install checks need a real release).
         type: boolean
         default: true
 
@@ -297,6 +300,7 @@ jobs:
     if: ${{ always() && needs.publish.result == 'success' && (needs.smoke.result != 'success' || needs.distribution.result != 'success') }}
     runs-on: ubuntu-24-x64-zb
     timeout-minutes: 5
+    environment: release
     permissions:
       contents: write
     env:
