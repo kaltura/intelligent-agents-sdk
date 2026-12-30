@@ -66,9 +66,11 @@ Cases are in `app-builder-skill/evals/`. Add `--runs 1 --ablation none` for a qu
 
 1. Merge the SDK PR.
 2. Add any new manifest entries or ignores on `gh-pages-src`.
-3. Run the `Release` workflow on `main` (Actions → Release), first with `dry_run` on, then off. It checks the release notes file and docs coverage, creates the tag and the GitHub Release, then checks jsDelivr and the npm install route. Never push a release tag by hand.
-4. Merge the docs site sync PR.
-5. Bump the SDK pin in Nova (`docs-site-avatar`).
+3. Run the `Release` workflow on `main` (Actions → Release) with `dry_run` on. It checks the release notes file and docs coverage and builds the release files.
+4. Sign and push the tag: `scripts/release-tag.sh vX.Y.Z` (Touch ID). Run `scripts/release-tag.sh setup` once per Mac first. Never push a release tag another way.
+5. Run the `Release` workflow again with `dry_run` off. It publishes only a tag signed with the release key, then checks jsDelivr and the npm install route.
+6. Merge the docs site sync PR.
+7. Bump the SDK pin in Nova (`docs-site-avatar`).
 
 ## Release notes
 

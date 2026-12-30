@@ -1,17 +1,21 @@
 name: Release
 
 # Run by hand from main (Actions → Release → Run workflow). dry_run (the default)
-# builds and checks everything and publishes nothing. A real run creates the tag
-# and the GitHub Release from .github/release-notes/vX.Y.Z.md, written by hand in
-# the version bump PR (format: AGENTS.md "Release notes"). A published tag or
-# asset is never moved or overwritten. Does NOT publish to npm (disabled by
-# design; jsDelivr serves this repo's raw files straight from the tag).
+# builds and checks everything and publishes nothing. A real run publishes the
+# GitHub Release for a tag that the maintainer signed with a Touch ID key
+# (scripts/release-tag.sh), using .github/release-notes/vX.Y.Z.md, written by
+# hand in the version bump PR (format: AGENTS.md "Release notes"). The trusted
+# public key is the RELEASE_ALLOWED_SIGNERS variable of the `release`
+# environment, so a pull request cannot change it. A published tag or asset is
+# never moved or overwritten. Does NOT publish to npm (disabled by design;
+# jsDelivr serves this repo's raw files straight from the tag).
 #
 # Only two jobs can write the Release: publish and flag-failure. Both use the
 # `release` environment and run no code from the repo. flag-failure runs only
 # when a check fails after publishing, so it asks for a second approval.
 #
-# The jsDelivr and npm install checks need the tag, so a dry run skips them.
+# The jsDelivr and npm install checks need a published release, so a dry run
+# skips them.
 on:
   workflow_dispatch:
     inputs:
@@ -39,6 +43,7 @@ jobs:
       contents: read
     outputs:
       tag: ${{ steps.check.outputs.tag }}
+      sha: ${{ steps.check.outputs.sha }}
     steps:
       - name: 🌿 Only main can be released
         env:
@@ -56,20 +61,28 @@ jobs:
         id: check
         env:
           VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must be X.Y.Z"; exit 1; }
           TAG="v${VERSION}"
+          # The release is built from the tagged commit. A dry run without a tag uses main.
+          sha="$GITHUB_SHA"
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            sha="$(git rev-parse "refs/tags/${TAG}^{commit}")"
+            git merge-base --is-ancestor "$sha" "$GITHUB_SHA" || { echo "::error::tag ${TAG} is not on main"; exit 1; }
+            git checkout -q "$sha"
+          elif [ "$DRY_RUN" != true ]; then
+            echo "::error::no tag ${TAG}. Sign and push it first: scripts/release-tag.sh ${TAG}"
+            exit 1
+          fi
           pkg="$(jq -r .version package.json)"
           [ "$pkg" = "$VERSION" ] || { echo "::error::package.json is at $pkg, not $VERSION"; exit 1; }
           f=".github/release-notes/${TAG}.md"
           test -s "$f" || { echo "::error::missing $f. Write the release notes in the version bump PR (AGENTS.md, Release notes)."; exit 1; }
           head -n 1 "$f" | grep -qx "## ${TAG}" || { echo "::error::$f must start with '## ${TAG}'"; exit 1; }
-          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
-            echo "::error::tag ${TAG} already exists. Published tags are never moved; bump the version."
-            exit 1
-          fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
 
       - name: 📚 Every SDK doc has an entry in the docs site manifest (gh-pages-src)
         # Fails here, before anything is published, and not in the later
@@ -86,11 +99,12 @@ jobs:
       - name: 📦 Build the release files
         env:
           TAG: ${{ steps.check.outputs.tag }}
+          SHA: ${{ steps.check.outputs.sha }}
         run: |
           set -euo pipefail
           mkdir -p dist
           name="intelligent-agents-sdk-${TAG}"
-          git archive --format=tar.gz --prefix="${name}/" -o "dist/${name}.tar.gz" "$GITHUB_SHA" src package.json LICENSE README.md
+          git archive --format=tar.gz --prefix="${name}/" -o "dist/${name}.tar.gz" "$SHA" src package.json LICENSE README.md
           (cd dist && sha256sum "${name}.tar.gz" > SHA256SUMS)
           cp ".github/release-notes/${TAG}.md" dist/release-notes.md
 
@@ -125,25 +139,47 @@ jobs:
       - name: 🔐 Check the hashes
         run: cd dist && sha256sum --check SHA256SUMS
 
+      - name: ✍️ The tag is signed with the release key
+        env:
+          ALLOWED_SIGNERS: ${{ vars.RELEASE_ALLOWED_SIGNERS }}
+          SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          [ -n "$ALLOWED_SIGNERS" ] || { echo "::error::set the RELEASE_ALLOWED_SIGNERS variable on the release environment"; exit 1; }
+          printf '%s\n' "$ALLOWED_SIGNERS" > "${RUNNER_TEMP}/allowed_signers"
+          git init -q "${RUNNER_TEMP}/verify"
+          cd "${RUNNER_TEMP}/verify"
+          git fetch -q --depth=1 "https://github.com/${GH_REPO}" "refs/tags/${TAG}:refs/tags/${TAG}"
+          git cat-file tag "$TAG" > tag.txt || { echo "::error::${TAG} is not an annotated tag"; exit 1; }
+          grep -q 'BEGIN SSH SIGNATURE' tag.txt || { echo "::error::${TAG} has no SSH signature"; exit 1; }
+          git -c gpg.ssh.allowedSignersFile="${RUNNER_TEMP}/allowed_signers" verify-tag "$TAG" \
+            || { echo "::error::${TAG} is not signed with the release key"; exit 1; }
+          # The signed object names its own version, so it cannot be reused under another tag name.
+          name="$(awk '$1 == "tag" { print $2; exit }' tag.txt)"
+          [ "$name" = "$TAG" ] || { echo "::error::the signed tag is for ${name}, not ${TAG}"; exit 1; }
+          [ "$(git rev-parse "${TAG}^{commit}")" = "$SHA" ] || { echo "::error::${TAG} moved since the build"; exit 1; }
+
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*.tar.gz
 
       - name: 🏷️ Draft, compare, publish
+        env:
+          SHA: ${{ needs.build.outputs.sha }}
         run: |
           set -euo pipefail
-          if gh api "repos/${GH_REPO}/git/ref/tags/${TAG}" >/dev/null 2>&1 || gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::a tag or release (possibly a draft) named ${TAG} already exists"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::a release (possibly a draft) named ${TAG} already exists"
             exit 1
           fi
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" \
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" \
             --notes-file dist/release-notes.md dist/*.tar.gz dist/SHA256SUMS
           gh release download "$TAG" --dir downloaded
           for f in downloaded/*; do cmp "$f" "dist/$(basename "$f")"; done
           (cd downloaded && sha256sum --check SHA256SUMS)
           gh release edit "$TAG" --draft=false
           tagged="$(gh api "repos/${GH_REPO}/commits/${TAG}" --jq .sha)"
-          [ "$tagged" = "$GITHUB_SHA" ] || { echo "::error::${TAG} points at ${tagged}, expected ${GITHUB_SHA}"; exit 1; }
+          [ "$tagged" = "$SHA" ] || { echo "::error::${TAG} points at ${tagged}, expected ${SHA}"; exit 1; }
 
   smoke:
     name: 🌐 Smoke-test jsDelivr and the npm install route
@@ -158,6 +194,7 @@ jobs:
       - name: 📥 Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.build.outputs.sha }}
           persist-credentials: false
 
       - name: 🟢 Node.js
@@ -237,6 +274,7 @@ jobs:
       - name: 📥 Check out the repo with full history (the script reads files from the tag with git show)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.build.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
