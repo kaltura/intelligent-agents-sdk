@@ -36,7 +36,14 @@ setup() {
     rm -rf "$tmp"
   fi
   echo "Test signature: touch the sensor."
-  echo test | ssh-keygen -Y sign -n git -f "$key" >/dev/null
+  local check
+  check="$(mktemp -d)"
+  echo test > "$check/msg"
+  signer_line > "$check/allowed"
+  ssh-keygen -Y sign -n git -f "$key" "$check/msg"
+  ssh-keygen -Y verify -n git -I release -f "$check/allowed" -s "$check/msg.sig" < "$check/msg" \
+    || die "the test signature does not verify: do not use this key"
+  rm -rf "$check"
   echo
   echo "Set this as the RELEASE_ALLOWED_SIGNERS variable of the release environment:"
   signer_line
