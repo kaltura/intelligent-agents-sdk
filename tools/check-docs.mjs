@@ -853,15 +853,15 @@ describe('11. Dead-air event documentation', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 12) avatar_filler steerability disclosure
+// 12) avatar_filler disclosure
 // ─────────────────────────────────────────────────────────────────────────────
-describe('12. avatar_filler steerability disclosure', () => {
-  test("avatar_filler's summary in capabilities.js states its phrasing is not directive-steerable", () => {
+describe('12. avatar_filler disclosure', () => {
+  test("avatar_filler's summary in capabilities.js states it has no effect", () => {
     const src = read('src/management/capabilities.js');
     const m = src.match(/avatar_filler:\s*\{[^}]*summary:\s*'([^']*)'/);
     assert.ok(m, "could not find avatar_filler's summary field in capabilities.js");
-    assert.match(m[1], /directive|persona|server-side|fixed/i,
-      `avatar_filler summary must state it is not steerable via base_directive/persona: "${m[1]}"`);
+    assert.match(m[1], /no effect/i,
+      `avatar_filler summary must state the capability has no effect: "${m[1]}"`);
   });
 });
 

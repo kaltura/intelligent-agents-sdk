@@ -126,13 +126,13 @@ export const CAPABILITY_INFO = Object.freeze({
   external_video: { kind: 'segment', runtime: 'external-video', defaultState: CAPABILITY_DEFAULTS.external_video, summary: 'Permits an external-video-tool segment (embed a non-Kaltura video).' },
   show_link: { kind: 'segment', runtime: 'show-link', defaultState: CAPABILITY_DEFAULTS.show_link, summary: 'Permits a show-link-tool segment (render a link card).' },
   avatar: { kind: 'mode', defaultState: CAPABILITY_DEFAULTS.avatar, summary: 'Enables the live avatar face and voice channel.' },
-  avatar_filler: { kind: 'prompt', defaultState: CAPABILITY_DEFAULTS.avatar_filler, summary: 'Avatar speaks short filler phrases while thinking. Phrasing is server-generated per turn and NOT reliably steerable via base_directive or other persona instructions, despite streaming as a "spoken" segment type alongside avatar/text — disable this capability if the default phrasing does not fit your persona.' },
+  avatar_filler: { kind: 'prompt', defaultState: CAPABILITY_DEFAULTS.avatar_filler, summary: 'No effect. The name is accepted.' },
   avatar_show_content: { kind: 'prompt', defaultState: CAPABILITY_DEFAULTS.avatar_show_content, summary: 'Lets the avatar push visual content (slides/cards) alongside speech.' },
   avatar_emotions: { kind: 'segment', defaultState: CAPABILITY_DEFAULTS.avatar_emotions, summary: 'Limited Availability. Avatar segments carry metadata.emotion, and each emotion change starts a new segment. Needs avatar on.' },
   kaltura_genie_experiences: { kind: 'mode', defaultState: CAPABILITY_DEFAULTS.kaltura_genie_experiences, summary: 'Master switch for structured GenUI (flashcards/summary/markdown experiences).' },
   use_web_search: { kind: 'tool', defaultState: CAPABILITY_DEFAULTS.use_web_search, summary: 'search_web, live external web search. Off by default.' },
   screen_share_analysis: { kind: 'prompt', defaultState: CAPABILITY_DEFAULTS.screen_share_analysis, summary: 'Enables analysis of a user-shared screen.' },
-  think_process: { kind: 'segment', runtime: 'think', defaultState: CAPABILITY_DEFAULTS.think_process, summary: 'Streams the model\'s reasoning as think segments before the answer. Off by default; when off, the stream still emits one short status placeholder think segment.' },
+  think_process: { kind: 'segment', runtime: 'think', defaultState: CAPABILITY_DEFAULTS.think_process, summary: 'Off by default. Keep it off: with it on, a reply can hold no answer text. When off, the stream still emits one short status placeholder think segment.' },
   set_vars_tool: { kind: 'tool', defaultState: CAPABILITY_DEFAULTS.set_vars_tool, summary: 'set_variable, a built-in tool the agent can call. Off by default.' },
 });
 

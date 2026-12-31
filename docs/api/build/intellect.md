@@ -120,6 +120,8 @@ const fields = await mgmt.application.getCustomPrompts(ks);
 
 `temperature: 0` does not make replies repeatable. The same prompt can still return different text, so do not rely on it for fixed output.
 
+A `base_directive` or `prompts[]` value that uses `.format` or `{% include %}` saves, but every reply is then empty. `conversations.send` throws `empty_reply`.
+
 ### Conditions
 
 A `condition` switches a skill, a prompt block or a tool on only while it is true. It is a **bare expression** over thread variables:
@@ -164,7 +166,7 @@ Each is `"on"` / `"off"` / `"disabled"`:
 | Key | Default | What it does |
 |-----|---------|-------------|
 | `avatar` | OFF | Enable avatar video conversation |
-| `avatar_filler` | OFF | Avatar speaks filler while thinking. The server generates the phrasing. `base_directive` and persona text do not change it |
+| `avatar_filler` | OFF | No effect. The name is accepted |
 | `generate_followup_questions` | ON | Suggest next questions |
 | `use_knowledge_base` | ON | RAG over the linked knowledge base |
 | `use_content_search` | ON | Search media entry metadata |
@@ -178,7 +180,7 @@ Each is `"on"` / `"off"` / `"disabled"`:
 | `kaltura_genie_experiences` | ON | Enable structured GenUI experiences |
 | `screen_share_analysis` | OFF | Analyze a shared screen |
 | `avatar_show_content` | OFF | Enable in-avatar content display |
-| `think_process` | OFF | Stream the model's reasoning as `think` segments before the answer. When off, one short status placeholder `think` segment is still emitted |
+| `think_process` | OFF | Keep it off. With it on, a reply can hold no answer text. When off, one short status placeholder `think` segment is emitted |
 | `set_vars_tool` | OFF | Gives the agent a built-in `set_variable` tool |
 
 > When you set `capabilities` directly, send the full dict. To change one key, use `mgmt.intellects.setCapability`. It reads the current dict and re-sends it with your change.
