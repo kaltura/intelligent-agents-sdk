@@ -24,7 +24,7 @@
  *         `toolCallResult`, `toolCallInvalid`, `oauthRequired`,
  *         `oauthRequiredResult`, `error`, `warning`,
  *         `responsePending`, `responseSettled`, `agentActionDenied`, `ended`;
- *       - avatar mode only: `speechChunk`, `avatarStartTalking`,
+ *       - avatar mode only: `turnFailed`, `speechChunk`, `avatarStartTalking`,
  *         `avatarStopTalking`, `interrupted`, `screenShareChanged`,
  *         `mediaReady`, `connectTimings`, `mediaRecovering`, `mediaRecovered`.
  *     Same payload shapes as the transport. Listeners registered on the facade
@@ -57,7 +57,7 @@ import { sanitizeJson } from '../core/safety.js';
  * avatar mode; a chat transport never emits those names.
  */
 const FORWARDED_EVENTS = [
-  'transcript', 'turnStart', 'turnEnd',
+  'transcript', 'turnStart', 'turnEnd', 'turnFailed',
   'toolCall', 'toolCallResult', 'toolCallInvalid',
   'oauthRequired', 'oauthRequiredResult',
   'error', 'warning', 'responsePending', 'responseSettled',

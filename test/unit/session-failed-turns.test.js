@@ -1,0 +1,210 @@
+/**
+ * Tap-to-talk typed input, and turns that end without speech: empty tap, failed reply, silent reply.
+ * Wire shapes follow live captures.
+ */
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { KalturaAvatarSession } from '../../src/experience/index.js';
+import { FakeSocket, scriptHappyPath, textsEntered } from '../fakes/socket.js';
+import { FakeRTCPeerConnection, FakeVideoEl, FakeMediaStreamCtor, fakeGetUserMedia } from '../fakes/rtc.js';
+
+const CONV_KS = 'djJ8' + Buffer.from('v2|123|geniegpcid:1222').toString('base64url');
+const settle = () => new Promise((r) => setImmediate(r));
+
+/** A connected session, past its opening line. */
+async function connected({ tap = false, cfg = {} } = {}) {
+  FakeRTCPeerConnection.reset();
+  const socket = new FakeSocket();
+  const session = new KalturaAvatarSession({
+    token: CONV_KS, srsBaseUrl: 'https://srs.example', turnServerUrl: 'turn.example.com',
+    videoEl: new FakeVideoEl({ autoCanPlay: true }), socketFactory: () => socket, rtcConstructor: FakeRTCPeerConnection,
+    fetch: async () => ({ ok: true, status: 201, text: async () => 'v=0\r\nanswer\r\n', headers: { get: () => 'https://srs/whep/resource/1' } }),
+    getUserMedia: fakeGetUserMedia(), mediaStreamConstructor: FakeMediaStreamCtor, ...cfg,
+  });
+  scriptHappyPath(socket, { clientConfig: { languageCode: 'en', isTapToTalk: tap } });
+  await session.connect();
+  socket.server('stvStartedTalking', {});
+  socket.server('stvFinishedTalking', { agentContent: '' });
+  socket.emitted.length = 0;
+  return { session, socket };
+}
+
+const events = (session, ...names) => { const seen = []; for (const n of names) session.on(n, (p) => seen.push([n, p])); return seen; };
+const wire = (socket) => socket.emitted.filter((e) => /^(tapToTalk|onTextEntered)/.test(e.event)).map((e) => (e.event === 'onTextEntered' ? e.payload.text || 'marker' : e.event));
+const start = (socket, speechId) => socket.server('agent_start_speech', { speechId, turnId: speechId, isNewTurn: false });
+const seg = (socket, speechId, type, content = '', extra = {}) => socket.server('agent_raw_text', { speechId, delta: JSON.stringify({ type, content, ...extra }) });
+const end = (socket, speechId) => socket.server('agent_end_turn', { speechId, turnId: speechId });
+const talk = (socket, agentContent) => { socket.server('stvStartedTalking', {}); socket.server('stvFinishedTalking', { agentContent }); };
+
+test('tap mode: speak() sends the text inside a tap; open mic sends it bare', async () => {
+  const tap = await connected({ tap: true });
+  await tap.session.speak('hello');
+  assert.deepEqual(wire(tap.socket), ['tapToTalkStart', 'marker', 'hello', 'tapToTalkEnd']);
+  const open = await connected();
+  await open.session.speak('hello');
+  assert.deepEqual(wire(open.socket), ['marker', 'hello']);
+  tap.session.disconnect(); open.session.disconnect();
+});
+
+test('tap mode: a second speak() is held until the first reply starts to talk, then sent', async () => {
+  const { session, socket } = await connected({ tap: true });
+  await session.speak('one');
+  let sent = null;
+  const p = session.speak('two').then((v) => { sent = v; });
+  const q = session.speak('three');
+  await settle();
+  assert.deepEqual(textsEntered(socket), ['one'], 'held: two close turns are never spoken');
+  socket.server('stvStartedTalking', {});   // no reply id yet: this is not the pending reply
+  assert.deepEqual(textsEntered(socket), ['one']);
+  start(socket, 's1');
+  socket.server('stvStartedTalking', {});
+  await Promise.all([p, q]);
+  assert.equal(sent, true);
+  assert.deepEqual(textsEntered(socket), ['one', 'two\nthree']);
+  session.disconnect();
+});
+
+test('tap mode: the finish of the reply being replaced does not release the next held text', async () => {
+  const { session, socket } = await connected({ tap: true });
+  await session.speak('one');
+  const p = session.speak('two');
+  await settle();
+  start(socket, 's1');
+  socket.server('stvStartedTalking', {});
+  await p;
+  const q = session.speak('three');
+  await settle();
+  // Live order: the replaced reply's stop events arrive before the next reply starts.
+  socket.server('agentInterrupted', {});
+  socket.server('stvFinishedTalking', { agentContent: 'first reply' });
+  assert.deepEqual(textsEntered(socket), ['one', 'two']);
+  start(socket, 's2');
+  socket.server('stvStartedTalking', {});
+  await q;
+  assert.deepEqual(textsEntered(socket), ['one', 'two', 'three']);
+  session.disconnect();
+});
+
+test('tap mode: held text goes out when the pending reply ends with no speech: empty finish, error, waiting tool', async () => {
+  for (const finish of [
+    (s) => s.server('stvFinishedTalking', { agentContent: '' }),
+    (s) => seg(s, 's1', 'error', 'Internal server error'),
+    (s) => seg(s, 's1', 'tool', 'show_form {}', { tool_metadata: { id: 't1', wait_for_response: true } }),
+  ]) {
+    const { session, socket } = await connected({ tap: true });
+    await session.speak('one');
+    const p = session.speak('two');
+    await settle();
+    start(socket, 's1');
+    await settle();
+    assert.deepEqual(textsEntered(socket), ['one'], 'held until the reply ends');
+    finish(socket);
+    assert.equal(await p, true);
+    assert.deepEqual(textsEntered(socket), ['one', 'two']);
+    session.disconnect();
+  }
+});
+
+test('tap mode: a text-only reply releases held text shortly after it ends, and a reply that never comes after 30 s', async () => {
+  for (const [finish, waitMs] of [[(s) => end(s, 's1'), 3000], [() => {}, 30000]]) {
+    const { session, socket } = await connected({ tap: true, cfg: { brainStallMs: 0 } });
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      await session.speak('one');
+      const p = session.speak('two');
+      await settle();
+      start(socket, 's1');
+      finish(socket);
+      mock.timers.tick(waitMs - 1);
+      assert.deepEqual(textsEntered(socket), ['one'], 'not yet');
+      mock.timers.tick(1);
+      assert.equal(await p, true);
+      assert.deepEqual(textsEntered(socket), ['one', 'two']);
+    } finally { mock.timers.reset(); }
+    session.disconnect();
+  }
+});
+
+test('tap mode: text held during a voice tap turn goes out when that reply talks', async () => {
+  const { session, socket } = await connected({ tap: true });
+  session.startTapToTalk();
+  session.endTapToTalk();
+  const p = session.speak('typed');
+  await settle();
+  assert.deepEqual(textsEntered(socket), []);
+  start(socket, 's1');
+  socket.server('stvStartedTalking', {});
+  await p;
+  assert.deepEqual(textsEntered(socket), ['typed']);
+  session.disconnect();
+});
+
+test('tap mode: interrupt() sends an empty tap while a reply talks or is pending, and only the marker when idle', async () => {
+  const { session, socket } = await connected({ tap: true });
+  session.interrupt();
+  assert.deepEqual(wire(socket), ['marker']);
+  socket.emitted.length = 0;
+  socket.server('stvStartedTalking', {});
+  session.interrupt();
+  assert.deepEqual(wire(socket), ['tapToTalkStart', 'tapToTalkEnd']);
+  socket.server('stvFinishedTalking', { agentContent: 'x' });
+  await session.speak('one');
+  const p = session.speak('two');
+  await settle();
+  socket.emitted.length = 0;
+  session.interrupt();
+  await p;
+  assert.deepEqual(wire(socket), ['tapToTalkStart', 'tapToTalkEnd', 'tapToTalkStart', 'marker', 'two', 'tapToTalkEnd']);
+  session.disconnect();
+});
+
+test('tap mode: disconnect() resolves held text with false', async () => {
+  const { session } = await connected({ tap: true });
+  await session.speak('one');
+  const p = session.speak('two');
+  await settle();
+  session.disconnect();
+  assert.equal(await p, false);
+});
+
+for (const [name, finish] of [
+  ['an empty tap', (session, socket) => { session.startTapToTalk(); session.endTapToTalk(); socket.server('stvFinishedTalking', { agentContent: '' }); }],
+  ['a reply with no audio', async (session, socket) => { await session.speak('x'); socket.server('agentTurnToTalk', { userTranscription: 'x' }); socket.server('stvFinishedTalking', { agentContent: '' }); }],
+]) {
+  test(`${name} settles responsePending and stops brainStalled`, async () => {
+    const { session, socket } = await connected({ tap: true, cfg: { brainStallMs: 1000 } });
+    const seen = events(session, 'brainStalled', 'responseSettled');
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      await finish(session, socket);
+      await settle();
+      mock.timers.tick(5000);
+    } finally { mock.timers.reset(); }
+    assert.equal(session.responsePending, false);
+    assert.deepEqual(seen.map(([n]) => n).filter((n) => n === 'brainStalled'), []);
+    session.disconnect();
+  });
+}
+
+test('an error segment ends the turn with turnFailed, once, and no other warning or brainStalled', async () => {
+  const { session, socket } = await connected({ cfg: { brainStallMs: 1000, requestVars: { name: 'a' }, speechStartGraceMs: 100 } });
+  const seen = events(session, 'turnFailed', 'brainStalled', 'warning');
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    for (const id of ['s1', 's2']) {   // the second failure in a row must be quiet too
+      await session.speak('hi');
+      start(socket, id);
+      seg(socket, id, 'error', 'Internal server error');
+      seg(socket, id, 'error', 'again');
+      end(socket, id);
+      socket.server('stvFinishedGenerating', { speechId: id });
+      await settle();
+      mock.timers.tick(5000);
+    }
+  } finally { mock.timers.reset(); }
+  assert.deepEqual(seen.map(([n, p]) => [n, p.speechId]), [['turnFailed', 's1'], ['turnFailed', 's2']]);
+  assert.equal(seen[0][1].error.code, 'stream_error');
+  assert.match(seen[0][1].error.detail, /Internal server error/);
+  assert.equal(session.responsePending, false);
+  session.disconnect();
+});

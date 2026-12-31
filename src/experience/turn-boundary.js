@@ -103,6 +103,12 @@ export class TurnBoundary {
     if (!prev.interrupted) prev.playedOut = true;
   }
 
+  /** The reply failed: nothing of it will play, so the next one is a new request. @param {string|undefined} speechId */
+  failed(speechId) {
+    const prev = this._prev;
+    if (prev && (speechId === undefined || prev.id === speechId)) prev.playedOut = true;
+  }
+
   /** `agentInterrupted`: the user spoke over the reply. */
   interrupted() {
     const prev = this._prev;
