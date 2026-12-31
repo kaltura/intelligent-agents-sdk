@@ -75,7 +75,7 @@ await mgmt.lifecycle.create({
 Three things about this action that aren't obvious from the field names:
 
 1. **It only fires on `analysis_updated`.** Attach it to a `session_ended` rule and it does nothing. Nothing errors, nothing sends.
-2. **`recipients` are Kaltura user IDs, not raw email addresses.** The email address comes from that user's Kaltura profile (`{USER.email}`). If your account's convention is to use the email address itself as the Kaltura user ID (common on many accounts), a recipient string that looks like an email still works. That's only because it's also a valid user ID there, not because this field accepts arbitrary email strings.
+2. **The template picks the address, not `recipients`.** With `{USER.email}`, as in the preset, each recipient must be a Kaltura user id, and the mail goes to that user's profile address. An entry that is not a user gets nothing, with no error. To mail a visitor who is not a user, use [Recipe C](#recipe-c-email-a-visitor-a-follow-up).
 3. **`presetType: 'conversationInsightExample'` is the zero-setup path.** It needs no template setup. An explicit `templateId` (instead of `presetType`) points at a template you author yourself via [`mgmt.emailTemplates`](README.md#emailtemplates-managing-the-templates-sendinsightemail-references), with your own subject, body, and branding, instead of the preset's fixed layout.
 
 ### The gotcha that will bite you first: token mismatch
@@ -83,6 +83,58 @@ Three things about this action that aren't obvious from the field names:
 `conversationInsightExample`'s template needs three insight values by key: **`SUMMARY`, `TOPIC`, and `CUSTOM`** (exactly those keys, case-sensitive). `AGENTNAME`, `CTAURL`, and `USER` are filled in automatically, so you never provide those. If the thread's analysis doesn't have all three of `SUMMARY`/`TOPIC`/`CUSTOM`, the email send is skipped at run time with no error. `mgmt.lifecycle.audit(ks)` flags the mismatch as `template_tokens_unproduced`. See [Audit your rules](README.md#audit-your-rules). `SUMMARY` comes free from the always-on system preset (see [`README.md`](README.md#every-session-already-gets-a-summary-for-free)). Recipe A's own `InsightSettings` above supply the other two, with `key:'TOPIC'` and `key:'CUSTOM'` matching exactly what the template looks for.
 
 Pick whatever `prompt` fits your use case for `CUSTOM`. The template only cares about the `key`, never the prompt text.
+
+---
+
+## Recipe C: Email a visitor a follow-up
+
+For a sales or support agent on a public page: the visitor asks for a follow-up and gives an address. They do not need a Kaltura user. An insight picks up the address, and a template with no `USER` token sends to it.
+
+```js
+const address = await mgmt.insightSettings.create({
+  key: 'LEADEMAIL', // also a template token, so letters and digits only
+  title: 'Follow-up address',
+  prompt: 'The email address the visitor gave, only if they asked for a follow-up. Reply with the address and nothing else. If they gave none or did not ask, reply with an empty string.',
+  valueType: 'string',
+}, adminKs);
+
+const template = await mgmt.emailTemplates.create({
+  appGuid: '<your-app-guid>',
+  name: 'Visitor follow-up',
+  subject: 'The follow-up you asked for',
+  body: '<p>Thanks for visiting. Here is what you asked for.</p>',
+  toAttributePath: '{LEADEMAIL}',
+  msgParamsMap: { LEADEMAIL: { type: 'String' } },
+}, adminKs);
+
+const agentScope = { field: 'object.agent_id', operator: 'eq', value: '<agent-uuid>' };
+await mgmt.lifecycle.create({
+  name: 'Find the follow-up address',
+  systemName: 'followup_extract_v1',
+  eventType: 'session_ended',
+  objectType: 'thread',
+  eventConditions: [agentScope],
+  action: { actionType: 'triggerInsightSettingsKai', insightSettingsIds: [address.id] },
+}, adminKs);
+await mgmt.lifecycle.create({
+  name: 'Send the follow-up',
+  systemName: 'followup_send_v1',
+  eventType: 'analysis_updated',
+  objectType: 'thread',
+  eventConditions: [agentScope, { field: 'changed_keys', operator: 'has_all', value: ['LEADEMAIL'] }],
+  action: { actionType: 'sendInsightEmail', recipients: ['visitor-followup'], templateId: template.id },
+}, adminKs);
+```
+
+| Rule | Why |
+|---|---|
+| Give `recipients` one entry. Any string works | It is required but does not pick the address. Each entry sends one more copy to the same address |
+| No address means no mail | An empty value is not an address, so nothing is sent |
+| Send only when the visitor asked | They have to expect the mail |
+| Have the visitor type the address, or confirm it letter by letter | A misheard address sends the mail to a stranger |
+| Keep the wording fixed. Think twice before adding `{SUMMARY}` | A visitor can steer free text, and can type someone else's address |
+
+The mail is not instant. A text conversation can take about 10 minutes to count as ended.
 
 ---
 
@@ -146,6 +198,7 @@ node examples/lifecycle-insights-and-email.mjs
 | `lifecycle.create` throws `invalid_insight_settings`, and `err.detail` says `Insight settings not found for partner <pid>: <ids>` | An id in `insightSettingsIds` doesn't exist, or belongs to a different partner | Create the `InsightSettings` entity first and use the id it returns |
 | A rule references a real `insightSettingsIds` id but that insight never gets extracted | The referenced `InsightSettings` entity has `status:'disabled'` | `mgmt.insightSettings.update(id, {status:'active'}, ks)` |
 | `sendInsightEmail` rule never sends anything, no error at run time | The paired `triggerInsightSettingsKai` rule doesn't produce every key the preset needs | Match Recipe A's `InsightSettings.key` values to the preset's requirements exactly (see the gotcha above). `mgmt.lifecycle.audit(ks)` flags it as `template_tokens_unproduced`. See [Audit your rules](README.md#audit-your-rules) |
+| `sendInsightEmail` sends nothing to some recipients, or nothing at all | The template uses `{USER.email}` and the recipient is not a Kaltura user, or `msgParamsMap` names a token other than `USER`, `AGENTNAME`, `CTAURL` or an insight key | Fix the token name, or for a visitor use [Recipe C](#recipe-c-email-a-visitor-a-follow-up) |
 | A `sendInsightEmail` rule attached to `session_ended` does nothing | That action only fires on `analysis_updated` | Change `eventType` to `analysis_updated` |
 | `lifecycle.create` or `update` throws `lifecycle_unscoped` | A `thread` rule has no `object.agent_id` condition (`eq` with an id, or `in` with a non-empty array of ids), so it would run for every agent on the partner | Add `{field:'object.agent_id', operator:'eq', value:'<agent-uuid>'}`, or pass `{ partnerWide: true }` to run on every agent on purpose |
 | `lifecycle.create` or `update` throws `lifecycle_email_unfiltered` or `lifecycle_webhook_unfiltered` | An email or webhook rule on `analysis_updated` has no `changed_keys` condition, so it would act on every analysis update | Add `{field:'changed_keys', operator:'has_all', value:['SUMMARY', ...]}`, or pass `{ emailOnEveryUpdate: true }` (email) or `{ webhookOnEveryUpdate: true }` (webhook) on purpose |
