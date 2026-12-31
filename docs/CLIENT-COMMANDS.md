@@ -79,7 +79,7 @@ Crucially, `type:"tool"` is **not in the TTS audio gate** (only `avatar`, `avata
 
 ### 3. The page captures it (experience plane)
 
-**Live (socket runtime):** register one handler per command with `session.onToolCall(name, handler)`. The SDK parses the segment into `{name, args, raw, toolMetadata}` and dispatches it to your handler.
+**Live (socket runtime):** register one handler per command with `session.onToolCall(name, handler)`. The SDK parses the segment into `{name, args, raw, toolMetadata}` and dispatches it to your handler. `toolMetadata.args` is the argument object the server attached. It can hold more than `args`, such as a whole form definition.
 
 ```js
 session.onToolCall('navigate_to_slide', ({ slide_num }) => deck.goTo(slide_num));

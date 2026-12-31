@@ -13,6 +13,7 @@
  */
 import { meta } from './ids.js';
 import { errorFromOkBody } from './errors.js';
+import { sanitizeJson } from './safety.js';
 
 /**
  * @typedef {object} ConverseSegment
@@ -199,6 +200,9 @@ export function segmentKind(seg) {
  * @property {boolean} waitForResponse  `true` when the brain is blocked awaiting
  * an explicit ACK before it can continue the turn (wire `wait_for_response`).
  * @property {string} [type]  The tool's declared type (`'api'`|`'client'`|`'csv'`|`'code'`).
+ * @property {object} [args]  The argument object the server attached to the call. It can hold
+ * more than `call.args`: a user-properties form call carries the whole form definition here
+ * (`title`, `sections`, field `known_value`s).
  */
 
 /**
@@ -359,6 +363,7 @@ export function parseToolCall(seg) {
   if (meta && typeof meta === 'object' && typeof meta.id === 'string' && meta.id) {
     call.toolMetadata = { id: meta.id, waitForResponse: meta.wait_for_response === true };
     if (typeof meta.type === 'string' && meta.type) call.toolMetadata.type = meta.type;
+    if (meta.args && typeof meta.args === 'object' && !Array.isArray(meta.args)) call.toolMetadata.args = sanitizeJson(meta.args);
   }
   return call;
 }
