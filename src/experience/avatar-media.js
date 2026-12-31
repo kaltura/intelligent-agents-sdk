@@ -160,10 +160,12 @@ export class AvatarMedia {
    */
   async resumePlayback() {
     const els = [this._v && this._videoEl, this._a && this._audioEl].filter(Boolean);
+    // Call every play() before the first await: a browser with a strict autoplay policy allows only
+    // the calls made while the user gesture is still on the stack.
+    const tries = els.filter((el) => el.paused !== false).map((el) => new Promise((resolve) => resolve(el.play())));
     let ok = els.length > 0;
-    for (const el of els) {
-      if (el.paused === false) continue;
-      try { await el.play(); } catch (err) { ok = false; this._log('debug', 'avatar-media: play() rejected again', { name: err?.name }); }
+    for (const t of await Promise.allSettled(tries)) {
+      if (t.status === 'rejected') { ok = false; this._log('debug', 'avatar-media: play() rejected again', { name: t.reason?.name }); }
     }
     return ok;
   }
