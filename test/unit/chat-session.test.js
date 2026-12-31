@@ -621,3 +621,16 @@ test('kickoff: a failed kickoff turn emits warning kickoff_failed and the next s
   assert.equal(errors.length, 1, 'the turn error is still reported through error, like any turn');
   assert.equal(session.state, 'connected');
 });
+
+test('respondToTool(id, null) skips the call: the server receives response null', async () => {
+  const fetch = fakeFetch([
+    { match: '/assistant/tool_response', respond: () => ({ body: {} }) },
+    { match: '/assistant/converse', respond: () => ({ body: TOOL_TURN }) },
+  ]);
+  const { session } = newSession({ fetch });
+  await session.connect();
+  await session.sendText('probe');
+  assert.deepEqual(await session.respondToTool('inv-9', null), { ok: true });
+  assert.strictEqual(fetch.calls.find((c) => c.url.endsWith('/assistant/tool_response')).body.response, null);
+  await assert.rejects(() => session.respondToTool('inv-9', undefined), (e) => e.code === 'bad_request');
+});

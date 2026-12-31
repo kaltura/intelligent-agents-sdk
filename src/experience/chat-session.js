@@ -446,13 +446,13 @@ export class KalturaChatSession extends Emitter {
    * segments are parsed mid-stream, calling this from an `onToolCall` handler
    * unblocks the brain within the SAME turn.
    * @param {string} id `call.toolMetadata.id` from the tool call being acknowledged.
-   * @param {object} response JSON-serializable result (plain object).
+   * @param {object|null} response JSON-serializable result (plain object), or `null` to skip.
    * @returns {Promise<{ok:boolean, reason?:string, status?:number}>}
    */
   async respondToTool(id, response) {
     this._requireConnected('respondToTool');
     if (typeof id !== 'string' || !id) throw new KalturaError({ type: 'about:blank', title: 'bad respondToTool', code: 'bad_request', detail: 'respondToTool(id, response) needs a non-empty id — pass call.toolMetadata.id from the tool call being acknowledged.' });
-    if (!response || typeof response !== 'object' || Array.isArray(response)) throw new KalturaError({ type: 'about:blank', title: 'bad respondToTool', code: 'bad_request', detail: 'respondToTool response must be a plain JSON object (not an array or scalar).' });
+    if (response !== null && (typeof response !== 'object' || Array.isArray(response))) throw new KalturaError({ type: 'about:blank', title: 'bad respondToTool', code: 'bad_request', detail: 'respondToTool response must be a plain JSON object or null (not an array or scalar).' });
     const pending = this._pendingToolAcks.get(id);
     if (!pending || this._now() - pending.at > PENDING_TOOL_ACK_MAX_AGE_MS) {
       this._pendingToolAcks.delete(id);

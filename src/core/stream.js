@@ -199,6 +199,8 @@ export function segmentKind(seg) {
  * @property {boolean} waitForResponse  `true` when the brain is blocked awaiting
  * an explicit ACK before it can continue the turn (wire `wait_for_response`).
  * @property {string} [type]  The tool's declared type (`'api'`|`'client'`|`'csv'`|`'code'`).
+ * @property {Record<string, any>} [args]  The arguments as sent in `tool_metadata.args`. For `show_user_properties_form`
+ * this also carries the form to draw (`form_id`, `title`, `secondary_title`, `sections`), which `ToolCall.args` does not.
  */
 
 /**
@@ -359,6 +361,7 @@ export function parseToolCall(seg) {
   if (meta && typeof meta === 'object' && typeof meta.id === 'string' && meta.id) {
     call.toolMetadata = { id: meta.id, waitForResponse: meta.wait_for_response === true };
     if (typeof meta.type === 'string' && meta.type) call.toolMetadata.type = meta.type;
+    if (meta.args && typeof meta.args === 'object' && !Array.isArray(meta.args)) call.toolMetadata.args = meta.args;
   }
   return call;
 }

@@ -596,6 +596,22 @@ test('respondToTool: 2xx returns {ok:true}; HTTP 4xx/5xx returns {ok:false, reas
   session.disconnect();
 });
 
+test('respondToTool(id, null) skips a waiting call: the server receives response null', async () => {
+  const acks = [];
+  const fetch = async (url, init) => {
+    if (String(url).endsWith('/assistant/tool_response')) { acks.push(JSON.parse(init.body)); return { ok: true, status: 200, text: async () => '', headers: { get: () => null } }; }
+    return { ok: true, status: 201, text: async () => 'v=0\r\nanswer\r\n', headers: { get: () => 'https://srs/whep/resource/1' } };
+  };
+  const { session, socket } = newSession({ cfg: { fetch, genieUrl: 'https://genie.example' } });
+  scriptHappyPath(socket);
+  await session.connect();
+  socket.server('agent_raw_text', { speechId: 's1', delta: JSON.stringify({ type: 'tool', content: 'show_user_properties_form {"form_id":0}', tool_metadata: { id: 'inv-f', wait_for_response: true } }) });
+  await delay(0);
+  assert.deepEqual(await session.respondToTool('inv-f', null), { ok: true });
+  assert.strictEqual(acks[0].response, null);
+  session.disconnect();
+});
+
 test('respondToTool: a POST that gets no answer in 15 s returns {ok:false, reason:"timeout"} and the call stays pending for a retry', async () => {
   let hang = true;
   const fetch = async (url, init) => {

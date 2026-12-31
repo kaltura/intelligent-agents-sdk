@@ -236,8 +236,11 @@ const BUILDERS = {
     if (data.secondaryTitle) root.appendChild(el('p', 'kgenui__text', safeText(data.secondaryTitle, 300)));
     const form = el('form', 'kgenui__form');
     const values = {};
+    let section = '';
     for (const f of asArray(data.fields)) {
       if (!f || !f.key) continue;
+      if (f.section && f.section !== section) form.appendChild(el('h4', 'kgenui__section', safeText(f.section, 300)));
+      section = f.section || section;
       const id = 'kgenui-f-' + cssToken(String(f.key));
       const wrap = el('div', 'kgenui__field');
       const lbl = el('label', 'kgenui__label', safeText(f.label || f.key, 300));
@@ -247,8 +250,10 @@ const BUILDERS = {
       input.name = safeText(f.key, 200);
       input.type = htmlInputType(f.type);
       const im = inputMode(f.type); if (im) input.inputMode = im;
-      if (f.type === 'bool') { input.checked = f.knownValue === 'true' || f.knownValue === true; }
+      const checkbox = f.type === 'bool' || f.type === 'checkbox';
+      if (checkbox) { input.checked = f.knownValue === 'true' || f.knownValue === true; }
       else if (f.knownValue) input.value = safeText(f.knownValue, 1000);
+      if (f.placeholder) input.placeholder = safeText(f.placeholder, 300);
       if (f.required) input.setAttribute('aria-required', 'true');
       wrap.append(lbl, input);
       if (f.description) {
@@ -257,8 +262,14 @@ const BUILDERS = {
         input.setAttribute('aria-describedby', help.id);
         wrap.appendChild(help);
       }
-      input.addEventListener('input', () => { values[input.name] = f.type === 'bool' ? input.checked : input.value; });
-      values[input.name] = f.type === 'bool' ? input.checked : input.value;
+      // An empty number or date is left out. A filled number is sent as a number.
+      const read = () => {
+        if (checkbox) { values[input.name] = input.checked; return; }
+        if ((f.type === 'number' || f.type === 'date') && !input.value) { delete values[input.name]; return; }
+        values[input.name] = f.type === 'number' && Number.isFinite(Number(input.value)) ? Number(input.value) : input.value;
+      };
+      input.addEventListener('input', read);
+      read();
       form.appendChild(wrap);
     }
     const submit = el('button', 'kgenui__submit', 'Submit');
@@ -506,8 +517,9 @@ function htmlInputType(t) {
   switch (String(t || '').toLowerCase()) {
     case 'email': return 'email';
     case 'phone': return 'tel';
-    case 'int': case 'float': return 'number';
-    case 'bool': return 'checkbox';
+    case 'int': case 'float': case 'number': return 'number';
+    case 'bool': case 'checkbox': return 'checkbox';
+    case 'date': return 'date';
     default: return 'text';
   }
 }
@@ -517,7 +529,7 @@ function inputMode(t) {
     case 'email': return 'email';
     case 'phone': return 'tel';
     case 'int': return 'numeric';
-    case 'float': return 'decimal';
+    case 'float': case 'number': return 'decimal';
     default: return '';
   }
 }

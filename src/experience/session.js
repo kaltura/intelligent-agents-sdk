@@ -2799,13 +2799,14 @@ export class KalturaAvatarSession extends Emitter {
    * `{ok:false, reason:'http_error', status}` and keeps the call pending, so you can retry with the same id.
    * A POST with no answer in 15 s returns `{ok:false, reason:'timeout'}` and also keeps the call pending.
    * @param {string} id `call.toolMetadata.id` from the tool call being acknowledged.
-   * @param {object} response JSON-serializable result the brain should see (must be a plain object).
+   * @param {object|null} response JSON-serializable result the brain should see: a plain object, or `null` to skip
+   *   (the agent is told the user did not submit; use it to close a form). For a form, the object is the field values by key.
    * @returns {Promise<{ok:boolean, reason?:string, status?:number}>} `reason` is `'unknown_or_stale'` (no pending
    *   ACK for `id`, or it is older than 10 minutes), `'session_rebuilt'`
    *   (a cold reconnect landed while the POST was in flight), `'http_error'` (with the HTTP `status`) or
    *   `'timeout'` (no answer in 15 s).
    * @throws {KalturaError} `invalid_state` when the session is not connected; `bad_request`
-   *   for an empty `id` or a `response` that is not a plain object.
+   *   for an empty `id` or a `response` that is not a plain object or `null`.
    * @example
    * session.onToolCall('save_progress_note', (args, call) => {
    *   const saved = db.save(args.note);
@@ -2817,7 +2818,7 @@ export class KalturaAvatarSession extends Emitter {
   async respondToTool(id, response) {
     this._requireConnected('respondToTool');
     if (typeof id !== 'string' || !id) throw new KalturaError({ type: 'about:blank', title: 'bad respondToTool', code: 'bad_request', detail: 'respondToTool(id, response) needs a non-empty id — pass call.toolMetadata.id from the tool call being acknowledged.' });
-    if (!response || typeof response !== 'object' || Array.isArray(response)) throw new KalturaError({ type: 'about:blank', title: 'bad respondToTool', code: 'bad_request', detail: 'respondToTool response must be a plain JSON object (not an array or scalar).' });
+    if (response !== null && (typeof response !== 'object' || Array.isArray(response))) throw new KalturaError({ type: 'about:blank', title: 'bad respondToTool', code: 'bad_request', detail: 'respondToTool response must be a plain JSON object or null (not an array or scalar).' });
     const pending = this._pendingToolAcks.get(id);
     if (!pending || this._now() - pending.at > PENDING_TOOL_ACK_MAX_AGE_MS) {
       this._pendingToolAcks.delete(id);

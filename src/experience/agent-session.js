@@ -301,7 +301,7 @@ export class KalturaAgentSession extends Emitter {
   /**
    * ACK a `wait_for_response:true` tool call on the current transport (same
    * contract on both — one wire ACK, two transports).
-   * @param {string} id @param {object} response
+   * @param {string} id @param {object|null} response `null` skips.
    * @returns {Promise<{ok:boolean, reason?:string, status?:number}>}
    */
   async respondToTool(id, response) {
