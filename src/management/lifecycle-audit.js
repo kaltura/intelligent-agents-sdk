@@ -4,7 +4,7 @@
  *
  * Each check rests on behavior `docs/lifecycle/README.md` already states.
  */
-import { hasAgentScope, scopedAgentIds, changedKeysFilter, isAgentCondition } from './lifecycle-rules.js';
+import { hasAgentScope, scopedAgentIds, changedKeysFilter, isAgentCondition, WEBHOOK_ACTIONS } from './lifecycle-rules.js';
 
 /** Insight keys the always-on summary rule writes for every standard conversation. */
 const FREE_KEYS = ['SUMMARY'];
@@ -60,6 +60,7 @@ function overlaps(a, b) {
  * | `badge_key_unproduced` | warn | A `badgeId` names an insight key no active rule on those agents writes. |
  * | `email_on_session_ended` | error | `sendInsightEmail` only fires on `analysis_updated`. |
  * | `email_unfiltered` | warn | A `sendInsightEmail` rule on `analysis_updated` has no `changed_keys` filter. |
+ * | `webhook_unfiltered` | warn | A `sendWebhook` or `sendConversationWebhook` rule on `analysis_updated` has no `changed_keys` filter. |
  * | `changed_keys_unproduced` | warn | The `changed_keys` filter waits for a key no active rule on those agents produces. |
  * | `template_missing_or_deleted` | error | The pinned `templateId` does not exist or has `status:'deleted'`. |
  * | `template_tokens_unproduced` | warn | The template or preset needs a key no active rule on those agents produces. |
@@ -171,6 +172,11 @@ export function auditLifecycleRules(rules, ctx) {
           'Add an insight setting with that key to a triggerInsightSettingsKai rule on the same agents, or change badgeId. Keys are case-sensitive.');
       }
       continue;
+    }
+
+    if (WEBHOOK_ACTIONS.includes(action.actionType) && rule.eventType === 'analysis_updated' && !changedKeysFilter(conditions)) {
+      add('warn', 'webhook_unfiltered', 'The rule has no changed_keys filter, so it calls the webhook on every analysis update.',
+        "Add {field:'changed_keys', operator:'has_all', value:['SUMMARY', ...]} to eventConditions. Keep it as is only if you want every update.");
     }
 
     if (action.actionType !== 'sendInsightEmail') continue;

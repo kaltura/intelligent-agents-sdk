@@ -1081,14 +1081,14 @@ describe('16. Docs accuracy', () => {
     assert.deepEqual(builtin.filter((n) => !row.includes(`\`${n}\``)), [], 'the tool_name_builtin row in docs/lifecycle/README.md must list every built-in tool name');
   });
 
-  test('the lifecycle page owns the action-type count, and it matches the creatable types in lifecycle.js', () => {
-    const creatable = [...read('src/management/lifecycle.js').matchAll(/^ \* - `\{actionType:'(\w+)'/gm)].map((m) => m[1]);
-    const words = ['one', 'two', 'three', 'four', 'five', 'six'];
-    assert.ok(creatable.length > 0, 'no creatable action types found in lifecycle.js');
-    assert.match(read('docs/lifecycle/README.md'), new RegExp(`You can create ${words[creatable.length - 1]} \`actionType\` values`));
-    const count = /\b(all|the|every)?\s*(\d+|one|two|three|four|five|six)\s+(creatable\s+)?action ?types?\b/i;
-    const offenders = DOCS.filter((f) => f !== 'docs/lifecycle/README.md' && count.test(read(f)));
-    assert.deepEqual(offenders, [], `these pages state an action-type count (link to docs/lifecycle/README.md instead): ${offenders.join(', ')}`);
+  test('the lifecycle page lists every action type lifecycle.js documents, and no page states a count', () => {
+    const documented = [...read('src/management/lifecycle.js').matchAll(/^ \* - `\{actionType:'(\w+)'/gm)].map((m) => m[1]);
+    assert.ok(documented.length > 0, 'no action types found in lifecycle.js');
+    const page = read('docs/lifecycle/README.md');
+    assert.deepEqual(documented.filter((t) => !page.includes(`| \`${t}\` |`)), [], 'docs/lifecycle/README.md must have a table row for each of these action types');
+    const count = /\b(all|the|every)?\s*(\d+|one|two|three|four|five|six)\s+(creatable\s+)?(action ?types?|`actionType` values)/i;
+    const offenders = DOCS.filter((f) => count.test(read(f)));
+    assert.deepEqual(offenders, [], `these pages state an action-type count: ${offenders.join(', ')}`);
   });
 
   // Catalog and agents: the typedefs in src/management are the source for the docs tables.

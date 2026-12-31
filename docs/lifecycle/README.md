@@ -36,7 +36,7 @@ A rule is `{name, systemName, eventType, objectType, eventConditions?, action}`:
 
 ## The action types
 
-You can create four `actionType` values. `match` output can also list built-in rules you did not create, described [below](#every-session-already-gets-a-summary-for-free).
+`action.actionType` picks what a rule does. The table lists the types this page covers. `match` output can also list built-in rules you did not create, described [below](#every-session-already-gets-a-summary-for-free).
 
 | `actionType` | What it does | Why / when you'd use it |
 |---|---|---|
@@ -47,7 +47,7 @@ You can create four `actionType` values. `match` output can also list built-in r
 
 **`triggerInsightSettingsKai`** takes `{ insightSettingsIds: string[] }`, up to 20 ids, each referencing an `InsightSettings` entity created via `mgmt.insightSettings.create()`. An id that doesn't exist, or isn't owned by your partner, is rejected on create/update with a 400. Only ids whose insight setting has `status:'active'` produce an insight. A `disabled` one is skipped.
 
-**`sendInsightEmail`** mails a rendered insight summary to `recipients`. These are Kaltura user ids, not raw email addresses. Use either an explicit `templateId` or an auto-created `presetType` template; the template's `subject`/`body` reference single-brace tokens declared in `msgParamsMap`, e.g. `{SUMMARY}` or `{recipient.firstName}`. This action only fires on `eventType:'analysis_updated'`. On a `session_ended` rule it does nothing. It sends nothing for a thread with no identified end user (user id empty or `0`), so bind a `userId` when you create the session token. An entry can also be a `{{path}}` into the event, such as `{{object.user_id}}` for the conversation's own user. A path the event does not have stays as written. The action has no `subject` field. Set the subject in the template.
+**`sendInsightEmail`** mails a rendered insight summary to `recipients`. These are Kaltura user ids, not raw email addresses. Use either an explicit `templateId` or an auto-created `presetType` template; the template's `subject`/`body` reference single-brace tokens declared in `msgParamsMap`, e.g. `{SUMMARY}` or `{recipient.firstName}`. This action only fires on `eventType:'analysis_updated'`. On a `session_ended` rule it does nothing. An entry can also be a `{{path}}` into the event, such as `{{object.user_id}}` for the conversation's own user. A rule with fixed recipients also runs for a thread with no identified end user (user id empty or `0`). A `{{object.user_id}}` recipient gets nothing on such a thread, so bind a `userId` when you create the session token. A path the event does not have stays as written. The action has no `subject` field. Set the subject in the template.
 
 A `templateId` is more durable than a `presetType`. It points at a template you created yourself via [`mgmt.emailTemplates`](#emailtemplates-managing-the-templates-sendinsightemail-references) (see below). A `presetType` uses a preset template instead.
 
@@ -139,7 +139,7 @@ eventConditions: [
 ]
 ```
 
-To send on every update on purpose, pass `{ emailOnEveryUpdate: true }` as the last argument. On `update`, the check runs when the patch sets a `sendInsightEmail` `action` together with `eventConditions`.
+To send on every update on purpose, pass `{ emailOnEveryUpdate: true }` as the last argument. On `update`, the check runs when the patch sets a `sendInsightEmail` `action` together with `eventConditions`. Webhook rules (`sendWebhook`, `sendConversationWebhook`) get the same check: the code is `lifecycle_webhook_unfiltered` and the opt-out is `{ webhookOnEveryUpdate: true }`.
 
 ---
 
@@ -205,7 +205,7 @@ const report = await mgmt.lifecycle.audit(ks, { agentIds: ['<agent-uuid>'] }); /
 | `badges_unfiltered` | warn | A `createBadges` rule on `analysis_updated` has no `changed_keys` filter |
 | `badge_key_unproduced` | warn | A `badgeId` names a key no active rule on those agents writes |
 | `email_on_session_ended` | error | `sendInsightEmail` only fires on `analysis_updated` |
-| `email_unfiltered` | warn | A `sendInsightEmail` rule on `analysis_updated` has no `changed_keys` filter |
+| `email_unfiltered`, `webhook_unfiltered` | warn | An email or webhook rule on `analysis_updated` has no `changed_keys` filter |
 | `changed_keys_unproduced` | warn | The `changed_keys` filter waits for a key no active rule on those agents writes |
 | `template_missing_or_deleted` | error | The pinned `templateId` does not exist or is deleted |
 | `template_tokens_unproduced` | warn | The template or preset needs a key no active rule on those agents writes |
@@ -246,10 +246,10 @@ Calls go to your region's `agenticUrl` (default `https://api.avatar.us.kaltura.a
 
 | Method | Endpoint | Kind | Notes |
 |---|---|---|---|
-| `lifecycle.create(body, ks, opts?)` | `POST /v1/lifecycle/create` | WRITE, not idempotent | mirrors `Tools#add`. `opts.partnerWide`, `opts.emailOnEveryUpdate`: see [Scope every rule to an agent](#scope-every-rule-to-an-agent) |
+| `lifecycle.create(body, ks, opts?)` | `POST /v1/lifecycle/create` | WRITE, not idempotent | mirrors `Tools#add`. `opts.partnerWide`, `opts.emailOnEveryUpdate`, `opts.webhookOnEveryUpdate`: see [Scope every rule to an agent](#scope-every-rule-to-an-agent) |
 | `lifecycle.get(id, ks)` | `POST /v1/lifecycle/get` | READ | Missing id throws `lifecycle_rule_not_found`. See [Common errors](../../API-REFERENCE.md#common-errors) |
 | `lifecycle.list(ks, opts)` | `POST /v1/lifecycle/list` | READ | `{offset,limit}` pager; `opts.filter` (`statusEqual`, `systemNameEqual`, `actionTypeIn`, `eventCondition`) and `opts.orderBy` (`+createdAt`/`-createdAt`) pass through 1:1. `eventCondition` is `{fieldEqual, operatorEqual?, operatorIn?, value}` with one string or number `value`. There is no event-type filter: check `rule.eventType` on the results. |
-| `lifecycle.update(id, patch, ks, opts?)` | `POST /v1/lifecycle/update` | WRITE, idempotent | mirrors `Tools#update`. `opts.partnerWide`, `opts.emailOnEveryUpdate`: see [Scope every rule to an agent](#scope-every-rule-to-an-agent). Missing id throws `lifecycle_rule_not_found` |
+| `lifecycle.update(id, patch, ks, opts?)` | `POST /v1/lifecycle/update` | WRITE, idempotent | mirrors `Tools#update`. `opts.partnerWide`, `opts.emailOnEveryUpdate`, `opts.webhookOnEveryUpdate`: see [Scope every rule to an agent](#scope-every-rule-to-an-agent). Missing id throws `lifecycle_rule_not_found` |
 | `lifecycle.delete(id, ks, confirm)` | `POST /v1/lifecycle/delete` | WRITE, destructive | Needs `{ confirmPermanent: true }`. Missing id throws `lifecycle_rule_not_found`. Response is `{removed, success, _meta}`. The deleted id comes back as `removed`, not `id` |
 | `lifecycle.match(objectType, eventType, eventData, ks)` | `POST /v1/lifecycle/match` | READ (dry-run) | see [Discovery and dry-run testing](#discovery-and-dry-run-testing) |
 | `lifecycle.listObjects(ks)` | `POST /v1/lifecycle/listObjects` | READ | |

@@ -87,6 +87,11 @@ const TABLE = [
   ['email_on_session_ended', emailRule({ eventType: 'session_ended' }), {}, ['email_on_session_ended']],
   ['email_unfiltered', emailRule({ eventConditions: scope('a1') }), {}, ['email_unfiltered']],
   ['email_unfiltered: an empty changed_keys list does not count', emailRule({ eventConditions: [...scope('a1'), changed('has_all', [])] }), {}, ['email_unfiltered']],
+  ...['sendWebhook', 'sendConversationWebhook'].flatMap((actionType) => [
+    [`webhook_unfiltered: ${actionType} on analysis_updated`, emailRule({ eventConditions: scope('a1'), action: { actionType } }), {}, ['webhook_unfiltered']],
+    [`webhook_unfiltered: ${actionType} with changed_keys is clean`, emailRule({ action: { actionType } }), {}, []],
+    [`webhook_unfiltered: ${actionType} on session_ended is clean`, emailRule({ eventType: 'session_ended', eventConditions: scope('a1'), action: { actionType } }), {}, []],
+  ]),
   ['changed_keys_unproduced: has_all with one unproduced key', emailRule({ eventConditions: [...scope('a1'), changed('has_all', ['SUMMARY', 'NOPE'])] }), {}, ['changed_keys_unproduced']],
   ['changed_keys_unproduced: keys are case-sensitive', emailRule({ eventConditions: [...scope('a1'), changed('has_all', ['summary'])] }), {}, ['changed_keys_unproduced']],
   ['changed_keys_unproduced: has_any is fine when one key is produced', emailRule({ eventConditions: [...scope('a1'), changed('has_any', ['NOPE', 'TOPIC'])] }), {}, []],
@@ -141,6 +146,7 @@ test('auditLifecycleRules: severities are error for broken rules, warn for proba
   assert.equal(sev(insightRule({ eventConditions: [] }), 'unscoped_rule'), 'warn');
   assert.equal(sev(emailRule({ eventConditions: scope('a1') }), 'email_unfiltered'), 'warn');
   assert.equal(sev(badgeRule({ eventConditions: scope('a1') }), 'badges_unfiltered'), 'warn');
+  assert.equal(sev(emailRule({ eventConditions: scope('a1'), action: { actionType: 'sendWebhook' } }), 'webhook_unfiltered'), 'warn');
   assert.equal(sev(badgeRule({ action: badges('NOPE') }), 'badge_key_unproduced'), 'warn');
   assert.equal(sev(insightRule({ status: 'disabled' }), 'rule_disabled'), 'info');
   assert.equal(sev(insightRule({ eventConditions: scope('a1', 'a1') }), 'duplicate_agent_ids'), 'info');
