@@ -267,6 +267,11 @@
         if (p && typeof p === 'object') {
           if (p.speechId !== undefined) d.speechId = p.speechId;
           if (p.type !== undefined) d.type = p.type;
+          if (ev === 'agent_raw_text' && typeof p.delta === 'string') {
+            // What the turn-state live tests need: the segment type, and for a tool call its name and arguments.
+            try { const dd = JSON.parse(p.delta); d.dt = dd.type; if (dd.type === 'tool' && typeof dd.content === 'string') d.dc = dd.content.slice(0, 120); } catch { /* plain text delta */ }
+          }
+          if (p.isNewTurn !== undefined) d.isNewTurn = p.isNewTurn;
           if (ev === 'stvFinishedTalking' && typeof p.agentContent === 'string') d.agentContent = p.agentContent.slice(0, 80);
           if (ev === 'agentTurnToTalk' && typeof p.userTranscription === 'string') d.userTranscription = p.userTranscription.slice(0, 120);
         }
@@ -364,9 +369,10 @@
     const EVENTS = [
       'stateChange', 'disclosure', 'mediaReady', 'connectTimings', 'micStarted', 'warning', 'error', 'ended',
       'avatarStartTalking', 'avatarStopTalking', 'interrupted', 'speechChunk', 'transcript',
-      'turnStart', 'turnEnd', 'responsePending', 'responseSettled', 'userStartedTalking',
+      'turnStart', 'turnEnd', 'turnTimings', 'responsePending', 'responseSettled', 'userStartedTalking',
       'reconnecting', 'reconnected', 'connectivityChanged', 'resumed', 'resumeReady', 'mediaRecovering', 'mediaRecovered',
       'modeChanged', 'transportChanged', 'connectionQuality', 'idleWarning', 'timeWarning', 'timeExpired',
+      'toolCall', 'toolCallResult', 'toolSpiralDetected', 'toolSpiralRecovering',
     ];
     const handler = (ev) => (d) => {
       rec(ev, d);
@@ -383,7 +389,7 @@
     // `transportChanged` fires before the transport connects, so opening-turn
     // events are recorded too.
     const FACADE_EVENTS = new Set([
-      'transcript', 'turnStart', 'turnEnd', 'error', 'warning', 'responsePending', 'responseSettled',
+      'transcript', 'turnStart', 'turnEnd', 'turnTimings', 'error', 'warning', 'responsePending', 'responseSettled',
       'speechChunk', 'avatarStartTalking', 'avatarStopTalking', 'interrupted',
       'ended', 'stateChange', 'modeChanged', 'transportChanged',
     ]);
@@ -420,6 +426,45 @@
       return sent;
     };
     window.testSendText = async (text) => { rec('sendText:call', { text }); const r = await session.sendText(text); rec('sendText:resolved', { text }); return r; };
+    // ---- turn-state hooks: client tools, Presenter, SiteNavigator -------------------------------------
+    window.testOnTool = (name) => { session.onToolCall(name, (args) => rec('tool:dispatch', { name, args })); rec('tool:registered', { name }); };
+    window.testPresenter = async (cfg) => {
+      const { Presenter } = await import('/src/experience/presenter.js');
+      const slides = Array.from({ length: cfg.slides || 9 }, (_, i) => ({ title: `Slide ${i + 1}`, talking_points: [] }));
+      window.__presenter = new Presenter({ session, slides, toolCallName: cfg.toolCallName, oneNavPerTurn: !!cfg.oneNavPerTurn, dupSuppressMs: 0, onSlideChange: (n) => rec('presenter:slide', { n }) });
+      rec('presenter:ready', { toolCallName: cfg.toolCallName, oneNavPerTurn: !!cfg.oneNavPerTurn });
+    };
+    // Sizes of what the turn state machines remember, for the long-session check. Nothing here is a secret or reply text.
+    window.testTurnState = () => ({
+      firedToolCalls: session._firedToolCalls?.size ?? null,
+      firedOAuth: session._firedOAuthRequired?.size ?? null,
+      retired: session._turnMonitor?._retired?.size ?? null,
+      replyIds: session._turnMonitor?._turn?.speechIds?.size ?? null,
+      boundaryFields: session._turnBoundary ? Object.keys(session._turnBoundary).length : null,
+      heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
+      events: window.__events.length,
+    });
+    window.testRenderer = async () => {
+      const { ExperienceRenderer } = await import('/src/experience/genui/renderer.js');
+      const r = new ExperienceRenderer({ session, mount: () => {} });
+      const clear = r.clear.bind(r);
+      r.clear = () => { rec('genui:clear', {}); return clear(); };   // the renderer calls this.clear() for every new request
+      r.start(); window.__renderer = r;
+      rec('renderer:ready', {});
+    };
+    window.testSiteNav = async (cfg) => {
+      const { SiteNavigator } = await import('/src/experience/site-nav.js');
+      window.__siteNav = new SiteNavigator({
+        session, manifest: cfg.manifest, toolCallName: cfg.toolCallName, oncePerTurn: cfg.oncePerTurn !== false, updateHash: false,
+        currentPath: () => '/start/', navigate: (url) => { rec('sitenav:navigate', { url }); }, scrollTo: () => {}, point: () => {},
+        onNavigate: (info) => rec('sitenav:info', { dropped: info?.dropped ?? null, reason: info?.reason ?? null, path: info?.path ?? info?.args?.path ?? null }),
+        warn: () => {},
+      });
+      rec('sitenav:ready', { toolCallName: cfg.toolCallName, oncePerTurn: cfg.oncePerTurn !== false });
+    };
+    window.testTapMode = (on) => { rec('tapMode:call', { on }); return avatarTransport().setTapToTalkMode(on); };
+    window.testTapStart = () => { rec('tapStart:call', {}); return avatarTransport().startTapToTalk(); };
+    window.testTapEnd = () => { rec('tapEnd:call', {}); return avatarTransport().endTapToTalk(); };
     window.testPause = () => { rec('pause:call', {}); return avatarTransport().pause(); };
     window.testResume = async () => { rec('resume:call', {}); await avatarTransport().resume(); rec('resume:resolved', { state: session.state }); };
     window.testAck = () => { rec('ack:call', {}); return avatarTransport().acknowledgeDisclosure(); };

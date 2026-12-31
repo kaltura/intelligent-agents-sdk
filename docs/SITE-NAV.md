@@ -24,7 +24,7 @@ The model writes its spoken answer in the same turn. A fire-and-forget tool give
 
 Two consequences shape the browser side:
 
-- The model may emit two `go_to` calls in one turn when a question spans two pages. The plugin executes the first call that resolves to a real page and drops the rest until the next turn (`oncePerTurn`).
+- The model may emit two `go_to` calls in one turn when a question spans two pages. The plugin executes the first call that resolves to a real page and drops the rest until the next request (`oncePerTurn`).
 - The model may send a slightly wrong path or section. The plugin resolves both against the manifest with a fallback chain, and an unknown section still lands on the page top. An unknown path is dropped, never guessed.
 
 ## The manifest (`sections.json`)
@@ -174,7 +174,7 @@ Construct it once per session, right after the session. `destroy()` unsubscribes
 | `onNavigate(info)` | no-op | Fires once per tool call with what happened (below). |
 | `currentPath()` | `location.pathname` minus prefix | Same-page detection for SPAs with their own router state. |
 | `toolCallName` | `'go_to'` | Listen for a different tool name (several navigators, one per embedded product). |
-| `oncePerTurn` | `true` | First call that resolves to a page wins; later ones in the same turn drop with `reason: 'once_per_turn'`. Invalid calls never use up the slot. Resets on `turnStart` with `isNewTurn: true`. |
+| `oncePerTurn` | `true` | First call that resolves to a page wins; later ones in the same request drop with `reason: 'once_per_turn'`. Invalid calls never use up the slot. Resets when a new request starts (`turnStart` with `isNewTurn: true`), so a visitor who repeats or rephrases a request is taken there again. See [New request or continuation](wire-protocol/end-to-end-turn.md#8-end-to-end-turn-what-fires-in-order). |
 | `updateHash` | `true` | Write `#<section-id>` with `history.replaceState` and append it to the URL given to `navigate`. |
 | `settleMs` | `250` | After `navigate` resolves: look up the section now, then next frame, then once more after this delay. |
 | `warn(msg)` | `console.warn` | Warning sink. |

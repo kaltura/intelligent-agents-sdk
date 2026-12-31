@@ -75,7 +75,7 @@ When the model invokes the tool, the server streams a `type:"tool"` segment. Its
 navigate_to_slide {"slide_num": 4}
 ```
 
-Crucially, `type:"tool"` is **not in the TTS audio gate** (only `avatar`, `avatar-filler`, and `text` segments are spoken). So the command streams **silently**. The voice track stays clean while the structured command drives your UI. This is why the avatar can switch slides mid-sentence without narrating "let me change the slide." See [WIRE-PROTOCOL.md](WIRE-PROTOCOL.md).
+Crucially, `type:"tool"` is **not in the TTS audio gate** (an avatar speaks only `avatar` and `avatar-filler` segments). So the command streams **silently**. The voice track stays clean while the structured command drives your UI. This is why the avatar can switch slides mid-sentence without narrating "let me change the slide." See [WIRE-PROTOCOL.md](WIRE-PROTOCOL.md).
 
 ### 3. The page captures it (experience plane)
 
@@ -109,7 +109,7 @@ const check = validateToolArgs(call.args, { slide_num: { type: 'int', required: 
 if (!check.ok) { /* check.errors */ }
 ```
 
-`onToolCall` fires **after** the `onAgentAction` guardrail, so a vetoed or allow-listed-out command never dispatches. It also fires **at most once per turn** per identical call. The same segment can re-arrive on the live socket, so the SDK dedups semantically: it matches on tool name plus sorted-key JSON of the args, via `canonicalJson`. That catches an LLM retry of the identical logical call even when the JSON key order isn't deterministic, which raw-string dedup would miss. This dedup resets each turn.
+`onToolCall` fires **after** the `onAgentAction` guardrail, so a vetoed or allow-listed-out command never dispatches. It also fires **at most once per request** per identical call. A command the user repeats fires again once the agent's reply played to the end, or the user typed, tapped or clicked after that reply ended (`agent_end_turn`), or the reply has been quiet for the quiet window (20 s by default, option `turnQuietMs`). See [New request or continuation](wire-protocol/end-to-end-turn.md#8-end-to-end-turn-what-fires-in-order). The same segment can re-arrive on the live socket, so the SDK dedups semantically: it matches on tool name plus sorted-key JSON of the args, via `canonicalJson`. That catches an LLM retry of the identical logical call even when the JSON key order isn't deterministic, which raw-string dedup would miss. This dedup resets for each new request.
 
 Multiple handlers for one name all run in registration order. A throwing handler is isolated (logged, others still run). `onToolCall` returns an unsubscribe function.
 

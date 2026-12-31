@@ -1,0 +1,314 @@
+{
+ "scenario": "A",
+ "name": "typed \"Next slide.\" three times",
+ "capturedFrom": "live-verify-turn-state.mjs",
+ "tools": {
+  "next": "next_slide_q9cp",
+  "goto": "goto_slide_q9cp",
+  "nav": "go_to_q9cp"
+ },
+ "steps": [
+  {
+   "t": 1879,
+   "in": "generatingSpeech",
+   "speechId": "GGXk-approved-permissions"
+  },
+  {
+   "t": 2062,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2073,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2081,
+   "in": "stvFinishedGenerating",
+   "speechId": "GGXk-approved-permissions"
+  },
+  {
+   "t": 2794,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 3332,
+   "do": "speak",
+   "text": "Next slide."
+  },
+  {
+   "t": 3474,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 3476,
+   "in": "agent_start_speech",
+   "speechId": "YSmT-transcript-Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 4261,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 5002,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 5604,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 6213,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 6802,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 7612,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 8249,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 8926,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 9612,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 10245,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 10881,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 11485,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 12107,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 12714,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 13391,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 14083,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 14968,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 15658,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 16337,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 17012,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 17665,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 18292,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 18967,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 19608,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 20257,
+   "in": "agent_raw_text",
+   "speechId": "YSmT-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 20349,
+   "in": "agent_end_turn",
+   "speechId": "YSmT-transcript-Next slide."
+  },
+  {
+   "t": 20349,
+   "in": "stvFinishedGenerating",
+   "speechId": "YSmT-transcript-Next slide."
+  },
+  {
+   "t": 23373,
+   "do": "speak",
+   "text": "Next slide."
+  },
+  {
+   "t": 23519,
+   "in": "agent_start_speech",
+   "speechId": "6bBy-transcript-Next slide. Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 24060,
+   "in": "agent_raw_text",
+   "speechId": "6bBy-transcript-Next slide. Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 24667,
+   "in": "generatingSpeech",
+   "speechId": "6bBy-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 24672,
+   "in": "generatingSpeech",
+   "speechId": "6bBy-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 24835,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Next slide. Next slide."
+  },
+  {
+   "t": 24858,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 24872,
+   "in": "agent_end_turn",
+   "speechId": "6bBy-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 25188,
+   "in": "stvFinishedGenerating",
+   "speechId": "6bBy-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 27342,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 30355,
+   "do": "speak",
+   "text": "Next slide."
+  },
+  {
+   "t": 30498,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 30499,
+   "in": "agent_start_speech",
+   "speechId": "UTH0-transcript-Next slide.",
+   "isNewTurn": true
+  },
+  {
+   "t": 31123,
+   "in": "agent_raw_text",
+   "speechId": "UTH0-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 31690,
+   "in": "generatingSpeech",
+   "speechId": "UTH0-transcript-Next slide."
+  },
+  {
+   "t": 31690,
+   "in": "generatingSpeech",
+   "speechId": "UTH0-transcript-Next slide."
+  },
+  {
+   "t": 31857,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Next slide."
+  },
+  {
+   "t": 31858,
+   "in": "agent_end_turn",
+   "speechId": "UTH0-transcript-Next slide."
+  },
+  {
+   "t": 31871,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 32202,
+   "in": "stvFinishedGenerating",
+   "speechId": "UTH0-transcript-Next slide."
+  },
+  {
+   "t": 34431,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

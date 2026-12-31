@@ -1,0 +1,119 @@
+/**
+ * Turn boundary: decides whether an `agent_start_speech` begins a new REQUEST or continues the one before.
+ *
+ * Per-turn state (the client-command dedupe, the tool-spiral counters, `Presenter`'s one navigation per turn,
+ * `SiteNavigator`'s once-per-turn slot, the GenUI clear) must start over for every new request, and must not start over
+ * while one request is still being answered. The server's own `isNewTurn` flag cannot tell these apart: it is `false`
+ * for the first reply after an opening and for any request that repeats or extends the one before it (the same
+ * command twice, "slide two" then "slide three"), so a command the user repeats was silently dropped. It is also
+ * `true` for some later parts of a long spoken request, and `true` is still believed here: a part the server flags new is a
+ * new request, even while the user is speaking on.
+ *
+ * This class keeps what the frames show about the previous reply and answers from that. It only observes. It holds no
+ * timers and never sends anything.
+ *
+ * A reply starts a NEW request when any of these holds:
+ *  - the server says `isNewTurn: true`;
+ *  - there is no previous reply;
+ *  - the previous reply played to its end without being interrupted (`stvFinishedTalking`);
+ *  - the previous reply ended (`agent_end_turn`) and the user sent something after it (typed text, a tap or a click), which
+ *    covers a reply that finished with no audio;
+ *  - nothing has come for the previous reply for the quiet window ({@link TURN_QUIET_MS} by default, 20 s; the session option
+ *    `turnQuietMs` changes it).
+ * Otherwise it CONTINUES the request: the previous reply was replaced before it finished (a second send a moment later,
+ * a spoken request arriving in parts), or it was cut off by the user speaking on.
+ */
+
+/**
+ * Default quiet window, in ms: how long a reply may stay silent before the next one is a new request. The parts of one
+ * continuous spoken request arrive at the speech recognizer's own pace, and the quiet before a part grows with slower speech
+ * and some languages. Live captures: 2 to 5.4 s at normal and fast rates, 7.9 s at 85 words per minute, 9.3 to 9.9 s in British
+ * and Australian English and Spanish, 12 to 12.5 s in French and German. 20 s keeps the longest of those under 65% of the window.
+ * Apps that mostly take short spoken commands can lower it with `turnQuietMs`; apps for long dictation can raise it.
+ */
+export const TURN_QUIET_MS = 20000;
+
+/**
+ * @typedef {object} PreviousReply
+ * @property {string|null} id
+ * @property {number} activityAt  Last frame of any kind for this reply.
+ * @property {number|null} endedAt  `agent_end_turn`.
+ * @property {boolean} talking  Audio started.
+ * @property {boolean} interrupted
+ * @property {boolean} playedOut  Audio started, finished, and nothing interrupted it.
+ */
+
+/** One per session. */
+export class TurnBoundary {
+  /** @param {{now?: () => number, quietMs?: number}} [o] `now`: millisecond clock, default `Date.now`. `quietMs`: the quiet window, default {@link TURN_QUIET_MS}; a value that is not a number of at least 1000 is ignored, and `Infinity` turns the quiet rule off. */
+  constructor(o = {}) {
+    this._now = o.now ?? (() => Date.now());
+    this._quietMs = typeof o.quietMs === 'number' && o.quietMs >= 1000 ? o.quietMs : TURN_QUIET_MS;
+    /** @type {PreviousReply|null} */ this._prev = null;
+    /** @type {number|null} */ this._sentAt = null;
+  }
+
+  /** The SDK sent something the agent answers: typed text, the end of a tap-to-talk capture, a click on a rendered element. */
+  sent() { this._sentAt = this._now(); }
+
+  /**
+   * An `agent_start_speech` frame. Returns whether it begins a new request. A frame whose id is the reply already in
+   * flight is a repeat and returns `false`.
+   * @param {{speechId?: string, isNewTurn?: boolean}} p
+   * @returns {boolean}
+   */
+  start(p) {
+    const at = this._now();
+    const id = typeof p.speechId === 'string' && p.speechId ? p.speechId : null;
+    const prev = this._prev;
+    if (prev && id !== null && prev.id === id) return false;
+    const fresh = p.isNewTurn === true || prev === null || prev.playedOut
+      || (prev.endedAt !== null && this._sentAt !== null && this._sentAt >= prev.endedAt)
+      || at - prev.activityAt >= this._quietMs;
+    this._prev = { id, activityAt: at, endedAt: null, talking: false, interrupted: false, playedOut: false };
+    return fresh;
+  }
+
+  /** A frame that carries the id of a reply and shows it is alive: reply text, a caption chunk, the end of generation. @param {string|undefined} speechId */
+  activity(speechId) {
+    const prev = this._prev;
+    if (prev && speechId !== undefined && prev.id === speechId) prev.activityAt = this._now();
+  }
+
+  /** `agent_end_turn`: the reply finished generating. @param {string|undefined} speechId */
+  ended(speechId) {
+    const prev = this._prev;
+    if (!prev || speechId === undefined || prev.id !== speechId) return;
+    prev.activityAt = prev.endedAt = this._now();
+  }
+
+  /** `stvStartedTalking`: the previous reply's audio began. */
+  startedTalking() {
+    const prev = this._prev;
+    if (!prev) return;
+    prev.talking = true;
+    prev.activityAt = this._now();
+  }
+
+  /** `stvFinishedTalking`: the audio ended. It played out unless the user cut it off. */
+  finishedTalking() {
+    const prev = this._prev;
+    if (!prev || !prev.talking) return;
+    prev.activityAt = this._now();
+    if (!prev.interrupted) prev.playedOut = true;
+  }
+
+  /** `agentInterrupted`: the user spoke over the reply. */
+  interrupted() {
+    const prev = this._prev;
+    if (!prev) return;
+    prev.interrupted = true;
+    prev.activityAt = this._now();
+  }
+
+  /** The connection ended or restarted. Nothing of the old conversation counts. */
+  reset() {
+    this._prev = null;
+    this._sentAt = null;
+  }
+}

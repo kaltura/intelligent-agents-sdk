@@ -1,0 +1,96 @@
+{
+ "scenario": "L2",
+ "name": "one continuous spoken request at 110 words per minute",
+ "capturedFrom": "live-verify-turn-state.mjs",
+ "tools": {
+  "next": "next_slide_w0ml",
+  "goto": "goto_slide_w0ml",
+  "nav": "go_to_w0ml"
+ },
+ "steps": [
+  {
+   "t": 1884,
+   "in": "generatingSpeech",
+   "speechId": "VwHQ-approved-permissions"
+  },
+  {
+   "t": 2251,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2262,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2291,
+   "in": "stvFinishedGenerating",
+   "speechId": "VwHQ-approved-permissions"
+  },
+  {
+   "t": 3063,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 13532,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 17989,
+   "in": "agent_start_speech",
+   "speechId": "Lqez-transcript-I would like to know in a few words what kinds of things you can do for me today.",
+   "isNewTurn": false
+  },
+  {
+   "t": 21870,
+   "in": "agent_start_speech",
+   "speechId": "S2Ys-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page.",
+   "isNewTurn": false
+  },
+  {
+   "t": 29375,
+   "in": "agent_start_speech",
+   "speechId": "Ex8s-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page. And then I would also like you to explain how you decide which one to use when I ask for something step by step and in order.",
+   "isNewTurn": false
+  },
+  {
+   "t": 30048,
+   "in": "agent_raw_text",
+   "speechId": "Ex8s-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page. And then I would also like you to explain how you decide which one to use when I ask for something step by step and in order.",
+   "tool": "go_to_w0ml {\"path\": \"/alpha/\"}"
+  },
+  {
+   "t": 30671,
+   "in": "generatingSpeech",
+   "speechId": "Ex8s-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page. And then I would also like you to explain how you decide which one to use when I ask for something step by step and in order."
+  },
+  {
+   "t": 30672,
+   "in": "generatingSpeech",
+   "speechId": "Ex8s-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page. And then I would also like you to explain how you decide which one to use when I ask for something step by step and in order."
+  },
+  {
+   "t": 30865,
+   "in": "agentTurnToTalk",
+   "userTranscription": "I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides"
+  },
+  {
+   "t": 30867,
+   "in": "agent_end_turn",
+   "speechId": "Ex8s-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page. And then I would also like you to explain how you decide which one to use when I ask for something step by step and in order."
+  },
+  {
+   "t": 30879,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 31185,
+   "in": "stvFinishedGenerating",
+   "speechId": "Ex8s-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page. And then I would also like you to explain how you decide which one to use when I ask for something step by step and in order."
+  },
+  {
+   "t": 33681,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

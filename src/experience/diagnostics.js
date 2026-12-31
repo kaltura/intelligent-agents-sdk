@@ -17,7 +17,7 @@ const RECORDED = Object.freeze({
   reconnected: ['recovered'],
   mediaRecovering: ['channel', 'state', 'cause'],
   mediaRecovered: ['channel', 'method'],
-  turnStart: ['turnId', 'isNewTurn'],
+  turnStart: ['turnId', 'isNewTurn', 'serverIsNewTurn'],
   turnEnd: ['turnId'],
   turnTimings: ['turnId', 'origin', 'firstSegmentMs', 'firstSpeechChunkMs', 'startedTalkingMs', 'finishedMs', 'toolCalls'],
   interrupted: [],
@@ -28,7 +28,7 @@ const RECORDED = Object.freeze({
   timeExpired: ['type'],
   resumed: [],
   ended: ['reason'],
-  warning: ['code', 'turnId', 'count', 'limit', 'elapsedMs', 'limitMs', 'stage', 'replyChars', 'toolCalls', 'replyScript', 'languageScript', 'languageCode', 'asrLanguage'],
+  warning: ['code', 'turnId', 'count', 'limit', 'elapsedMs', 'limitMs', 'stage', 'replyChars', 'cause', 'toolCalls', 'replyScript', 'languageScript', 'languageCode', 'asrLanguage'],
   error: ['code', 'phase', 'retryable', 'status'],
 });
 

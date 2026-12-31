@@ -78,7 +78,7 @@ These fire once `approvedPermissions` is sent. Many payloads carry a `speechId`,
 | Event | Payload | Meaning |
 |---|---|---|
 | `agent_raw_text` | `{ speechId, turnId, delta:"<JSON string>" }` | The agent's streaming output. `delta` is a JSON string. Parse it ([§4e](#4e-agent_raw_textdelta-the-agent-stream-parsed)). |
-| `agent_start_speech` | `{ speechId, turnId, isNewTurn }` | A new speech segment begins. `isNewTurn` is `false` when new ASR or typed text continues the turn in flight (a correction or extension of what the user just said), and `true` for a fresh turn. The SDK only reads this field. |
+| `agent_start_speech` | `{ speechId, turnId, isNewTurn }` | A new speech segment begins. `isNewTurn` is `false` when the new text repeats or extends the previous text (a correction or extension of what the user just said, a question asked again, and the first reply after an opening), and `true` otherwise. It does not tell a new reply from a continuation. The SDK's turn timing does not rely on it: it starts a new turn for every new `speechId`. The SDK re-emits the frame as `turnStart { speechId, turnId, isNewTurn, serverIsNewTurn }`, where `isNewTurn` is the SDK's own value and `serverIsNewTurn` is this flag. See [New request or continuation](end-to-end-turn.md#8-end-to-end-turn-what-fires-in-order). |
 | `agent_end_turn` | `{ speechId, turnId }` | The agent's turn is complete. The SDK emits `turnEnd { speechId, turnId }`. |
 | `generatingSpeech` | `{ text, speechId }` | **Clean sentence text** the avatar will speak, with authoritative word spacing. Arrives before audio. |
 | `stvSpeechChunk` | `{ text, speechId, durationMs }` | **Server-timed caption chunk** with its exact duration. Arrives about 400 ms before the audio plays, so add a display delay of about 400 ms to sync. Empty sentinels (`text:""`, `durationMs:1`) are filtered. |
@@ -234,7 +234,7 @@ The request shape and auth are in [operate.md § Session-Completion Signal](../a
 
 ### 4f. `speechId`: the per-utterance key (and the barge-in mechanism)
 
-`speechId` appears on `agent_raw_text`, `agent_start_speech`, `agent_end_turn`, `generatingSpeech`, `stvSpeechChunk`, `debug_stvTaskGenerated` and `stvFinishedGenerating`. It identifies one agent utterance. Group a turn's events by `speechId`, never by timestamp, because barge-ins interleave turns.
+`speechId` appears on `agent_raw_text`, `agent_start_speech`, `agent_end_turn`, `generatingSpeech`, `stvSpeechChunk`, `debug_stvTaskGenerated` and `stvFinishedGenerating`. It identifies one agent utterance. Group a turn's events by `speechId`, never by timestamp, because barge-ins interleave turns. A `speechId` is `<nonce>-<descriptor>`. The descriptor of a reply to the user is `transcript-<words>` (spoken, typed or a kickoff) or `tap-to-talk-<words>`. The server's own lines are exactly `approved-permissions` (the opening), `wake-up` (check-in) or `hangup-message` (goodbye).
 
 - `stvStartedTalking` and `stvFinishedTalking` carry **no** `speechId`. Attribute them to the `speechId` of the surrounding `stvSpeechChunk` events.
 - **Barge-in.** When the user interrupts, `agentInterrupted` fires and the following events carry a new `speechId`. The SDK tracks the latest `speechId` and drops captions for older ones, so it never shows stale captions after an interruption. Do the same in a custom client.

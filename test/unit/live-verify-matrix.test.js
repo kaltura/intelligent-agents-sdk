@@ -96,6 +96,7 @@ test('allPassed: empty or any non-pass is red', () => {
 const NO_TARGET = new Map([
   ['live-verify-hooks-shared.mjs', 'helper, takes a ready Management'],
   ['live-verify-silent-mic-shared.mjs', 'helper, takes a ready page'],
+  ['live-verify-speech-shared.mjs', 'helper, builds recorded speech and launches a browser'],
   ['live-verify-regions.mjs', 'probes every region, no credentials'],
   ['live-verify-salesforce-lead.mjs', 'talks to Salesforce only'],
   ['live-verify-matrix.mjs', 'runner, each child resolves its own target'],

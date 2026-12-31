@@ -1,0 +1,77 @@
+{
+ "scenario": "S6",
+ "name": "tap-to-talk, held across the question",
+ "capturedFrom": "live-verify-turn-timing.mjs",
+ "steps": [
+  {
+   "t": 1835,
+   "in": "generatingSpeech",
+   "speechId": "blzB-approved-permissions"
+  },
+  {
+   "t": 2016,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2034,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2310,
+   "in": "stvFinishedGenerating",
+   "speechId": "blzB-approved-permissions"
+  },
+  {
+   "t": 4348,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 4451,
+   "do": "tapMode",
+   "on": true
+  },
+  {
+   "t": 4452,
+   "do": "tapStart"
+  },
+  {
+   "t": 21699,
+   "do": "tapEnd"
+  },
+  {
+   "t": 22140,
+   "in": "agent_start_speech",
+   "speechId": "DmwT-tap-to-talk-What can you help me with?",
+   "isNewTurn": false
+  },
+  {
+   "t": 22783,
+   "in": "generatingSpeech",
+   "speechId": "DmwT-tap-to-talk-What can you help me with?"
+  },
+  {
+   "t": 22945,
+   "in": "generatingSpeech",
+   "speechId": "DmwT-tap-to-talk-What can you help me with?"
+  },
+  {
+   "t": 23162,
+   "in": "agentTurnToTalk",
+   "userTranscription": "What can you help me with?"
+  },
+  {
+   "t": 23178,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 25062,
+   "in": "stvFinishedGenerating",
+   "speechId": "DmwT-tap-to-talk-What can you help me with?"
+  },
+  {
+   "t": 37825,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

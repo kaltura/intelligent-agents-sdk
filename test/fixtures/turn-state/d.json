@@ -1,0 +1,139 @@
+{
+ "scenario": "D",
+ "name": "one spoken command that arrives in parts",
+ "capturedFrom": "live-verify-turn-state.mjs",
+ "tools": {
+  "next": "next_slide_2pio",
+  "goto": "goto_slide_2pio",
+  "nav": "go_to_2pio"
+ },
+ "steps": [
+  {
+   "t": 1893,
+   "in": "generatingSpeech",
+   "speechId": "0Rww-approved-permissions"
+  },
+  {
+   "t": 2100,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2114,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2116,
+   "in": "stvFinishedGenerating",
+   "speechId": "0Rww-approved-permissions"
+  },
+  {
+   "t": 2836,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 13799,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 14331,
+   "in": "agent_start_speech",
+   "speechId": "2Pyb-transcript-Okay.",
+   "isNewTurn": false
+  },
+  {
+   "t": 19261,
+   "in": "agent_start_speech",
+   "speechId": "lT1m-transcript-Okay. So I have been looking at these slides for a while now and I think we have covered enough of this part.",
+   "isNewTurn": false
+  },
+  {
+   "t": 19846,
+   "in": "agent_raw_text",
+   "speechId": "lT1m-transcript-Okay. So I have been looking at these slides for a while now and I think we have covered enough of this part.",
+   "tool": "next_slide_2pio {}"
+  },
+  {
+   "t": 20558,
+   "in": "generatingSpeech",
+   "speechId": "lT1m-transcript-Okay. So I have been looking at these slides for a while now and I think we have covered enough of this part."
+  },
+  {
+   "t": 20558,
+   "in": "generatingSpeech",
+   "speechId": "lT1m-transcript-Okay. So I have been looking at these slides for a while now and I think we have covered enough of this part."
+  },
+  {
+   "t": 20723,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Okay. So I have been looking at these slides for a while now and I think we have covered enough of this part."
+  },
+  {
+   "t": 20728,
+   "in": "agent_end_turn",
+   "speechId": "lT1m-transcript-Okay. So I have been looking at these slides for a while now and I think we have covered enough of this part."
+  },
+  {
+   "t": 20742,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 21048,
+   "in": "stvFinishedGenerating",
+   "speechId": "lT1m-transcript-Okay. So I have been looking at these slides for a while now and I think we have covered enough of this part."
+  },
+  {
+   "t": 21420,
+   "in": "agentInterrupted"
+  },
+  {
+   "t": 21422,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 24409,
+   "in": "agent_start_speech",
+   "speechId": "gclU-transcript-So please move on and show me the next slide now.",
+   "isNewTurn": true
+  },
+  {
+   "t": 24934,
+   "in": "agent_raw_text",
+   "speechId": "gclU-transcript-So please move on and show me the next slide now.",
+   "tool": "next_slide_2pio {}"
+  },
+  {
+   "t": 25456,
+   "in": "generatingSpeech",
+   "speechId": "gclU-transcript-So please move on and show me the next slide now."
+  },
+  {
+   "t": 25456,
+   "in": "generatingSpeech",
+   "speechId": "gclU-transcript-So please move on and show me the next slide now."
+  },
+  {
+   "t": 25609,
+   "in": "agent_end_turn",
+   "speechId": "gclU-transcript-So please move on and show me the next slide now."
+  },
+  {
+   "t": 25620,
+   "in": "agentTurnToTalk",
+   "userTranscription": "So please move on and show me the next slide now."
+  },
+  {
+   "t": 25633,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 25954,
+   "in": "stvFinishedGenerating",
+   "speechId": "gclU-transcript-So please move on and show me the next slide now."
+  },
+  {
+   "t": 28036,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

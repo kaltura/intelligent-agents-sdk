@@ -62,6 +62,36 @@ Each peer keeps a safe summary of what it gathered and what its STUN and TURN se
 
 `connect()` fails with `ice_failed` (`phase: 'ice'`, `retryable: true`, `error.ice` is the same summary) when the avatar peer never reaches ICE `connected`. This holds with or without a `<video>` element and with or without a frame callback: `connect()` never resolves while ICE is down. ICE `failed` ends the wait at once. Otherwise the wait ends at `timeouts.firstFrame`. The first miss re-subscribes once. The second miss rejects. A peer that is connected but shows no frame is a different case: `connect()` resolves with `media_no_video`. An ASR peer that fails while `connect()` is still running is recovered as soon as the session is `connected`.
 
+### Find out why a connection failed
+
+A browser reports every network failure the same way, so the SDK compares hosts. `checkNetwork()` probes the conversation host and one control host (the Kaltura API host of your region) with a bare `no-cors` GET of each root: no body, token, cookie, custom header or referrer. When those pass, it opens one WebSocket to the conversation host and closes it at once. It never rejects. The HTTPS probes run together and the WebSocket probe follows, each cut off at `timeoutMs` (default 3000). When `connect()` times out at the server handshake (`phase: 'serverConnect'`), the session runs it and sets the result as `error.network`. The error code stays `timeout`.
+
+| `cause` | Meaning | What to show |
+|---|---|---|
+| `filtered` | The control host answers and a service host does not: a firewall, web filter or DNS block | `userMessage`, and `report` for the person who runs the network |
+| `websocket_blocked` | HTTPS passes, a WebSocket does not open | Same |
+| `unreachable` | Control and service hosts both fail | Check the connection, try another network |
+| `offline` | `navigator.onLine` is `false` | Reconnect, then retry |
+| `reachable` | Every host answers | Retry |
+| `unknown` | Not judged: no `fetch`, or the page's Content Security Policy refused every probe | Retry |
+
+`userMessage` is plain text for the person using your app. `report` is plain text with host names only, safe to copy to an administrator. A Content Security Policy that blocks the control host does not count against the network. Add the control host to `connect-src` for a sharper answer. The check sees blocks at the DNS, TCP and TLS level. A block page that a device serves over a certificate the browser trusts passes the HTTPS probe, so the cause is `reachable`.
+
+```js
+import { checkNetwork } from '@kaltura/intelligent-agents/experience';
+
+// Before showing the avatar: choose it or a fallback.
+const net = await checkNetwork({ urls: [conversationManagerUrl, srsBaseUrl] });
+if (net.cause !== 'reachable') showFallback(net.userMessage, net.report);
+
+// After a failed connect().
+try { await session.connect(); } catch (err) {
+  if (err.network?.cause === 'filtered') showFallback(err.network.userMessage, err.network.report);
+}
+```
+
+A fallback is your own content: a recorded video, a text answer or a contact link. Hosts and ports to allow: [Network requirements](../NETWORK-REQUIREMENTS.md).
+
 ### Session diagnostics
 
 `await session.diagnostics()` returns a record to attach to a bug report. It is read-only and never rejects. It holds the session state and mode, the language settings the server sent, `connectTimings`, a count per warning code, the last 200 events and the `getIceReport()` result. `formatDiagnostics(d)` (from `@kaltura/intelligent-agents/experience`) turns it into plain text.
@@ -164,17 +194,19 @@ Set `recoverFromSpiral:false` to resend the turn yourself from `lastTurnText`. S
 
 | Code | When | Payload | Option (default, `0` turns it off) |
 |---|---|---|---|
-| `speech_not_started` | The reply text is complete and no audio began within the grace | `turnId`, `replyChars`, `elapsedMs` | `speechStartGraceMs` (3000) |
-| `slow_turn` | A turn you sent took longer than the limit to start talking | `turnId`, `elapsedMs`, `limitMs`, `stage`, `toolCalls` | `slowTurnMs` (10000) |
+| `speech_not_started` | The reply text is complete and no audio began within the grace | `turnId`, `replyChars`, `elapsedMs`, `cause` | `speechStartGraceMs` (3000) |
+| `slow_turn` | A turn you sent, or the user spoke, took longer than the limit to start talking | `turnId`, `elapsedMs`, `limitMs`, `stage`, `toolCalls` | `slowTurnMs` (10000) |
 | `tool_heavy_turn` | Raw tool segments in one turn reached the limit. This comes before `toolSpiralDetected` | `turnId`, `count`, `limit` | `toolHeavyLimit` (5) |
 | `config_language_differs` | Once per session. `languageCode` and `asr.language` in the client configuration name different languages | `languageCode`, `asrLanguage` | none |
 | `reply_language_differs_from_config` | Once per session. A reply is written in a script the session `languageCode` does not use. Script only: Spanish on an English session is not flagged | `replyScript`, `languageScript` | none |
 
-`stage` in `slow_turn` is `first_segment` (the agent was slow to answer) or `speech_start` (the answer came in time and the voice was slow).
+`stage` in `slow_turn` is `first_segment` (the agent was slow to answer) or `speech_start` (the answer came in time and the voice was slow). The wait restarts when the user keeps talking, or types more text, before the voice starts. A long spoken question is timed from its last part.
 
-`speech_not_started` stays quiet on an interrupt, a pause, a reconnect, a silent opening, the server's check-in and goodbye turns, a turn with no reply text, audio-only mode, and a turn with several speech ids. It cannot see playback problems in the browser, such as blocked autoplay or a muted tab.
+`cause` in `speech_not_started` is `no_avatar_segment` when the reply held no `avatar` or `avatar-filler` segment, so there was nothing to say (an avatar speaks only those, and a reply of `text` segments is silent), or `no_audio` when it did and no audio began. Raise `speechStartGraceMs` if your agent starts speaking later than 3 s after its reply text is complete.
 
-The `turnTimings` event fires once per turn when generation ends: `{ turnId, origin, firstSegmentMs, firstSpeechChunkMs, startedTalkingMs, finishedMs, toolCalls }`. Times count from the send (`origin: 'sent'`) or, for a turn the server began, from the turn start (`origin: 'turn_start'`). A step that did not happen is `null`.
+`speech_not_started` stays quiet on an interrupt, a pause, a reconnect, a silent opening, the server's check-in and goodbye turns, a turn with no reply text, audio-only mode, and a turn while another line (a check-in or a pushed message) plays. It cannot see playback problems in the browser, such as blocked autoplay or a muted tab.
+
+The `turnTimings` event fires when a reply finishes generating. That is once per turn, and again if the user keeps talking and the reply starts over: `{ turnId, origin, firstSegmentMs, firstSpeechChunkMs, startedTalkingMs, finishedMs, toolCalls }`. Times count from the send (`origin: 'sent'`). For a spoken turn, or a turn the server began, they count from the turn start (`origin: 'turn_start'`). The server starts a spoken turn when it commits the user's speech. A step that did not happen is `null`.
 
 ### Session completion
 

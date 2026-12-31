@@ -54,11 +54,14 @@ import {
 import { inspectKs } from '../management/ks-inspect.js';
 import { assertRequestVars } from '../management/conversations.js';
 import { TurnMonitor } from './turn-monitor.js';
+import { TurnBoundary } from './turn-boundary.js';
+import { isOpeningSpeechId, isUninterruptibleSpeechId } from './speech-id.js';
 import { DiagnosticsLog } from './diagnostics.js';
 import { KalturaError } from '../core/errors.js';
 import { isSilentOpening, normalizeKickoff, SILENT_OPENING_LABEL } from '../core/opening.js';
 import { redact } from '../core/redact.js';
 import { IceTrace } from './ice-diagnostics.js';
+import { checkNetwork } from './network-check.js';
 import { randId } from '../core/ids.js';
 import { SDK_VERSION } from '../core/version.js';
 import { makeAuditEmitter } from '../core/session.js';
@@ -245,8 +248,9 @@ export class KalturaAvatarSession extends Emitter {
    * @param {string} [cfg.stickyId]  Sticky routing id for load-balanced reconnects. Default a random id.
    * @param {number} [cfg.brainStallMs]  How long to wait for a brain response before surfacing a stall signal. Default 12000.
    * @param {number} [cfg.toolSpiralLimit]  Soft tool-call-loop limit before nudging the agent to stop (Agentic ASI loop guard). Default 10.
-   * @param {number} [cfg.speechStartGraceMs]  How long after a reply is complete with no audio before the `speech_not_started` warning. 0 disables. Default 3000.
-   * @param {number} [cfg.slowTurnMs]  Time from a sent turn to the avatar talking before the `slow_turn` warning. 0 disables. Default 10000.
+   * @param {number} [cfg.speechStartGraceMs]  How long after a reply is complete with no audio before the `speech_not_started` warning. 0 disables. Default 3000. Raise it if your agent starts speaking later than that after its reply text is complete.
+   * @param {number} [cfg.turnQuietMs]  How long a reply may stay silent before a spoken request that follows is counted as a new request, in ms. Default 20000. Minimum 1000; a lower or invalid value is ignored. `Infinity` turns the rule off. See `docs/wire-protocol/end-to-end-turn.md`.
+   * @param {number} [cfg.slowTurnMs]  Time from a turn the user began (typed, tapped or spoken) to the avatar talking before the `slow_turn` warning. 0 disables. Default 10000.
    * @param {number} [cfg.toolHeavyLimit]  Tool calls in one turn before the `tool_heavy_turn` warning. 0 disables. Default 5.
    * @param {number} [cfg.hardToolSpiralLimit]  Hard tool-call-loop limit that forces a cold reconnect. Default `toolSpiralLimit * 3`.
    * @param {boolean} [cfg.networkAware]  React to `online`/`offline` browser events. Default true when `addEventListener` exists.
@@ -279,6 +283,7 @@ export class KalturaAvatarSession extends Emitter {
     // console.logged off the instance by accident (defense in depth + redaction layer).
     Object.defineProperty(this, '_token', { value: cfg.token, writable: true, enumerable: false, configurable: true });
     this._cmUrl = (cfg.conversationManagerUrl || DEFAULT_CM_URL).replace(/\/$/, '');
+    this._region = cfg.region;
     this._srsBaseUrl = (cfg.srsBaseUrl || '').replace(/\/$/, '');
     // HTTPS-checked inside resolveEndpoints (same rule as the two URLs below).
     this._genieUrl = resolveEndpoints(cfg, ['genieUrl'], (m) => this._warnOnce('insecure-genie', m)).genieUrl;
@@ -442,7 +447,7 @@ export class KalturaAvatarSession extends Emitter {
     // doubled ordinary turn while still catching a genuine spiral, which can run into
     // the hundreds of segments.
     this._toolSpiralLimit = cfg.toolSpiralLimit ?? 10;
-    // Hard recovery threshold (session-scoped, NOT per-turn): an agent_start_speech
+    // Hard recovery threshold (session-scoped, NOT per-turn): a new request
     // mid-spiral resets the per-turn counter above, so the soft signal can fire again
     // while the spiral keeps running (interrupt() is a client-side barge-in signal; it
     // does not stop generation, see interrupt() doc comment). This counter tracks RAW
@@ -611,7 +616,7 @@ export class KalturaAvatarSession extends Emitter {
     // Tool-call spiral circuit breaker state (see `_toolSpiralLimit` above). Counts RAW
     // `type:"tool"` segments per turn (before dedup — a spiral's repeats are exactly
     // what this counts); `_toolSpiralSignaled` guards `toolSpiralDetected` to fire at
-    // most once per turn. Both reset on `agent_start_speech` (top of every turn).
+    // most once per turn. Both reset when a new request starts (see `_turnBoundary`).
     this._turnToolSegCount = 0;
     this._toolSpiralSignaled = false;
     // Session-scoped hard-spiral counter (see `_hardToolSpiralLimit` above). Cleared
@@ -631,6 +636,9 @@ export class KalturaAvatarSession extends Emitter {
       emit: (name, payload) => this.emit(name, payload), isAudioOnly: () => this.mode === 'audio', isPaused: () => this.paused,
       speechStartGraceMs: cfg.speechStartGraceMs, slowTurnMs: cfg.slowTurnMs, toolHeavyLimit: cfg.toolHeavyLimit,
     });
+    // Says whether an `agent_start_speech` begins a new request or continues the one before. The `isNewTurn` the
+    // server sends cannot (a repeated command arrives as `false`), so the per-turn resets below follow this instead.
+    this._turnBoundary = new TurnBoundary({ quietMs: cfg.turnQuietMs });
   }
 
   // ─────────────────────────── connect ───────────────────────────
@@ -744,8 +752,15 @@ export class KalturaAvatarSession extends Emitter {
       }
       const out = err instanceof KalturaError ? err : new KalturaError({ type: 'about:blank', title: 'connect failed', code: 'connect_failed', detail: String(err && err.message || err), phase: 'connect' });
       /** @type {any} */ (out).timings = this._finishTimings(false);
+      // A handshake that never answered is the one failure a filtered network causes. Say which it is.
+      if (st !== 'disconnected' && st !== 'disconnecting' && out.code === 'timeout' && out.phase === 'serverConnect') out.network = await this._diagnoseNetwork();
       throw out;
     }
+  }
+
+  /** Why the handshake got no answer. `checkNetwork` never rejects. */
+  _diagnoseNetwork() {
+    return checkNetwork({ urls: [this._cmUrl], fetch: this._fetch, region: this._region });
   }
 
   /**
@@ -1622,7 +1637,7 @@ export class KalturaAvatarSession extends Emitter {
     if (this._debug) this._socket.emit('debug_text_entered', buildTextEntered(finalText, true)); // debug only
     this._armBrainWatchdog();      // expect a brain response; warn if it stalls
     this._armResponsePending();    // positive "awaiting the brain" signal so the app can mask the gap
-    this._turnMonitor.sent();
+    this._turnMonitor.sent(); this._turnBoundary.sent();
     this._lastTurnText = rawText;  // for a possible spiral-recovery resend — see `recoverFromSpiral`
   }
 
@@ -1713,7 +1728,7 @@ export class KalturaAvatarSession extends Emitter {
     this._socket.emit('tapToTalkEnd', {});
     this._armBrainWatchdog();
     this._armResponsePending();
-    this._turnMonitor.sent();
+    this._turnMonitor.sent(); this._turnBoundary.sent();
     this.emit('tapToTalkEnded', {});
   }
 
@@ -2468,6 +2483,7 @@ export class KalturaAvatarSession extends Emitter {
     this._requireConnected('notifyHtmlElementClick');
     this._touchActivity();
     this._socket.emit('onHtmlElementClick', sanitizeJson(info || {}));
+    this._turnMonitor.sent(); this._turnBoundary.sent();   // a click the agent answers is a request, like typed text
   }
 
   /**
@@ -3139,7 +3155,7 @@ export class KalturaAvatarSession extends Emitter {
         // or the bounded window to expire — then end cleanly. NEVER hang here.
         this._reconnectAttempt++;
         this._setState('reconnecting');
-        this._turnMonitor.reset();
+        this._turnMonitor.reset(); this._turnBoundary.reset();
         this.emit('reconnecting', { reason: r, attempt: this._reconnectAttempt, maxAttempts: this._maxReconnect });
         this._armReconnectTimer();
       } else {
@@ -3176,6 +3192,7 @@ export class KalturaAvatarSession extends Emitter {
     // avatar with no warning. Only spoken/avatar/GenUI content settles the watchdog.
     // Server-pushed strings are untrusted LLM output → clamp length + strip control chars (LLM05).
     socket.on('agent_raw_text', async (p) => {
+      this._turnBoundary.activity(p.speechId);
       let d; try { d = JSON.parse(p.delta); } catch { d = { type: 'text', content: p.delta }; }
       if (d && typeof d.content === 'string') d.content = clampInbound(d.content);
       if (d && d.threadId && !this._threadId) { this._threadId = d.threadId; this._completer.noteThreadId(this._threadId); }
@@ -3207,7 +3224,7 @@ export class KalturaAvatarSession extends Emitter {
       // ergonomic peer of the headless collectConverse().toolCalls.
       if (action && action.type === 'tool-call') {
         this._dispatchToolCall(action.payload);
-        this._turnMonitor.toolCall();
+        this._turnMonitor.toolCall(p?.speechId);
         this._checkToolSpiral();
       }
       // Fused-segment recovery (see `_dispatchToolCall`/`_recoverFusedToolResponse`):
@@ -3227,7 +3244,7 @@ export class KalturaAvatarSession extends Emitter {
       // condition. It must NOT reset on agent_start_speech/turnStart but SHOULD reset once the
       // brain genuinely recovers.
       if (d && (SPOKEN_TYPES.has(d.type) || (action && action.type === 'render-genui'))) { this._clearBrainWatchdog(); this._sessionToolSegCount = 0; this._hardSpiralRecovering = false; this._turnSawOutput = true; }
-      if (d && SPOKEN_TYPES.has(d.type)) this._turnMonitor.segment(typeof d.content === 'string' ? d.content : undefined);
+      if (d && SPOKEN_TYPES.has(d.type)) this._turnMonitor.segment(typeof d.content === 'string' ? d.content : undefined, p?.speechId, d.type);
       // A `think` segment is the server acknowledging the turn — it is working, but has
       // produced nothing perceivable yet, so it ARMS the dead-air signal (a UI can show
       // "thinking" from here). The first real OUTPUT segment (avatar/text/tool/genui) settles it.
@@ -3247,14 +3264,13 @@ export class KalturaAvatarSession extends Emitter {
     // it a free pass for the remainder of a long, silent turn. We settle responsePending, and
     // finally clear the watchdog, only on real output below: an avatar/text/GenUI content
     // segment, the avatar talking, turn end, or an interruption.
-    // isNewTurn:false marks the server's documented duplicate — a second speechId (e.g.
-    // tap-to-talk) for a turnId already in flight, born from speak()'s barge-in
-    // branch racing `this.speaking` (see the constructor comment on `_hardToolSpiralLimit`).
-    // Every other isNewTurn consumer in this codebase (presenter.js, avatar-session.js)
-    // already gates on it. Clearing/promoting state on a duplicate would wipe the tool dedup
-    // set under the FIRST turn's already-fired calls (so they replay as if new, feeding the
-    // spiral) and promote the duplicate speechId as the tracker's "current" utterance, so its
-    // captions/audio would play interleaved with the first.
+    // Per-turn state starts over only for a new REQUEST, as decided by `_turnBoundary` (see turn-boundary.js).
+    // The server's `isNewTurn` cannot decide it: it is `false` for a command the user repeats and for the first
+    // reply after an opening (so the repeat was dropped as a duplicate and `Presenter`, `SiteNavigator` and the
+    // GenUI clear never started over), and `true` for a long spoken request that arrives in parts. A reply that
+    // replaces one still in flight (a second send a moment later, tap-to-talk racing a typed send) is the SAME
+    // request: clearing then would wipe the dedupe set under the first reply's already-fired calls, and promoting
+    // the new speechId would play its captions and audio interleaved with the first.
     // `_pendingFusedBlobs`/`_turnDispatchedToolNames` are the exception:
     // they reset on EVERY agent_start_speech, isNewTurn or not. A fused-segment recovery is
     // scoped to its own ASR sub-turn, not the whole turnId — a name dispatched directly in
@@ -3264,7 +3280,8 @@ export class KalturaAvatarSession extends Emitter {
       if (p?.speechId) this._replySpeechId = p.speechId;
       this._armBrainWatchdog();
       this._pendingFusedBlobs = []; this._turnDispatchedToolNames.clear();
-      if (p?.isNewTurn) {
+      const isNewTurn = this._turnBoundary.start({ speechId: p?.speechId, isNewTurn: p?.isNewTurn });
+      if (isNewTurn) {
         this._firedToolCalls.clear();
         this._firedOAuthRequired.clear();
         this._turnToolSegCount = 0; this._toolSpiralSignaled = false;
@@ -3272,11 +3289,12 @@ export class KalturaAvatarSession extends Emitter {
         if (p?.speechId) this._tracker.beginUtterance(p.speechId);
       }
       this._turnMonitor.turnStart({ turnId: p?.turnId, speechId: p?.speechId, isNewTurn: p?.isNewTurn });
-      this.emit('turnStart', { speechId: p?.speechId, turnId: p?.turnId, isNewTurn: p?.isNewTurn });
+      this.emit('turnStart', { speechId: p?.speechId, turnId: p?.turnId, isNewTurn, serverIsNewTurn: p?.isNewTurn });
     });
-    socket.on('agent_end_turn', (p) => { this._settleResponsePending(); this._checkEmptyTurn(); this.emit('turnEnd', { speechId: p?.speechId, turnId: p?.turnId }); });
-    socket.on('stvFinishedGenerating', (p) => { this._settleResponsePending(); this._checkEmptyTurn(); this._turnMonitor.finishedGenerating(); this.emit('turnEnd', { speechId: p?.speechId }); });
+    socket.on('agent_end_turn', (p) => { this._turnBoundary.ended(p?.speechId); this._settleResponsePending(); this._checkEmptyTurn(); this.emit('turnEnd', { speechId: p?.speechId, turnId: p?.turnId }); });
+    socket.on('stvFinishedGenerating', (p) => { this._turnBoundary.activity(p?.speechId); this._settleResponsePending(); this._checkEmptyTurn(); this._turnMonitor.finishedGenerating(p?.speechId); this.emit('turnEnd', { speechId: p?.speechId }); });
     socket.on('generatingSpeech', (p) => {
+      this._turnBoundary.activity(p?.speechId);
       if (p?.speechId) { this._tracker.beginUtterance(p.speechId); this._replySpeechId = p.speechId; }
       // The server's own check-in ("are you still there?") and goodbye turns cannot be
       // interrupted and drop any text sent during them — hold speak() until they end.
@@ -3289,6 +3307,7 @@ export class KalturaAvatarSession extends Emitter {
 
     // Captions (authoritative).
     socket.on('stvSpeechChunk', (p) => {
+      this._turnBoundary.activity(p?.speechId);
       const label = openingText(p?.speechId, p?.text);
       if (label) { this._silentOpening = true; this._turnMonitor.quiet(); }
       else this._turnMonitor.speechChunk();
@@ -3300,20 +3319,21 @@ export class KalturaAvatarSession extends Emitter {
 
     // Talking state. Content-free turn audit events (HIPAA 164.312(b) — record that a
     // PHI-bearing exchange occurred, NEVER its content) + activity touch (auto-logoff reset).
-    socket.on('stvStartedTalking', () => { this._clearBrainWatchdog(); this._settleResponsePending(); this._touchActivity(); this._completer.touch(); this.speaking = true; this._turnSawOutput = true; this._turnMonitor.startedTalking(); this._audit('turn.avatar_spoke', 'success', {}); this.emit('avatarStartTalking', {}); });
+    socket.on('stvStartedTalking', () => { this._turnBoundary.startedTalking(); this._clearBrainWatchdog(); this._settleResponsePending(); this._touchActivity(); this._completer.touch(); this.speaking = true; this._turnSawOutput = true; this._turnMonitor.startedTalking(); this._audit('turn.avatar_spoke', 'success', {}); this.emit('avatarStartTalking', {}); });
     // _endUninterruptibleTurn() runs before the app-facing event so text held by speak() is on
     // the wire first, and a speak() called from inside the listener is sent, not held again.
     socket.on('stvFinishedTalking', (p) => {
+      this._turnBoundary.finishedTalking();
       this.speaking = false; this._endUninterruptibleTurn(); this._tracker.finishUtterance(); this._completer.touch();
       const silent = this._silentOpening; this._silentOpening = false;
       this.emit('avatarStopTalking', { text: silent ? SILENT_OPENING_LABEL : clampInbound(p?.agentContent) });
     });
-    socket.on('agentInterrupted', () => { this._turnMonitor.quiet(); this.speaking = false; this._silentOpening = false; this._endUninterruptibleTurn(); this._settleResponsePending(); this._turnSawOutput = true; this.emit('interrupted', {}); });
-    socket.on('userStartedTalking', () => { this._clearBrainWatchdog(); this._touchActivity(); this.emit('userStartedTalking', {}); });
+    socket.on('agentInterrupted', () => { this._turnBoundary.interrupted(); this._turnMonitor.quiet(); this.speaking = false; this._silentOpening = false; this._endUninterruptibleTurn(); this._settleResponsePending(); this._turnSawOutput = true; this.emit('interrupted', {}); });
+    socket.on('userStartedTalking', () => { this._clearBrainWatchdog(); this._touchActivity(); this._turnMonitor.userStartedTalking(); this.emit('userStartedTalking', {}); });
     // The user's turn produced a transcription → the brain should now respond; watch for a stall
     // and flip the response-pending signal so the app can mask the dead-air gap until output lands.
     socket.on('agentTurnToTalk', (p) => {
-      this._armBrainWatchdog(); this._armResponsePending(); this._turnMonitor.sent(); this._touchActivity(); this._completer.touch();
+      this._armBrainWatchdog(); this._armResponsePending(); this._touchActivity(); this._completer.touch();
       if (!(p && p.userTranscription)) return;
       this._audit('turn.user_captured', 'success', {});
       this._lastTurnText = /** @type {string} */ (clampInbound(p.userTranscription));
@@ -3856,7 +3876,7 @@ export class KalturaAvatarSession extends Emitter {
     if (this._coldReconnecting && attempt === 0) return;   // a retry is the same reconnect: the flag stays set across the backoff
     this._coldReconnecting = true;
     this._clearReconnectTimer();
-    this._turnMonitor.reset();   // the old session's turn can never finish
+    this._turnMonitor.reset(); this._turnBoundary.reset();   // the old session's turn can never finish
     // A cold reconnect gets a brand-new server-side session — any ACK the old session was
     // waiting on can never arrive now. Drop them rather than let respondToTool()
     // later resolve against a dead session. Bump the generation too, so a respondToTool()
@@ -4009,7 +4029,7 @@ export class KalturaAvatarSession extends Emitter {
     this._uninterruptibleTurn = false;
     this._silentOpening = false;
     this.speaking = false;
-    this._turnMonitor.reset();
+    this._turnMonitor.reset(); this._turnBoundary.reset();
     this._clearBrainWatchdog();
     this._stopHealthWatchdog();
     this._settleResponsePending();   // never leave the pending signal stuck across teardown
@@ -4150,15 +4170,6 @@ function peerIsDead(pc) {
 }
 
 /**
- * Turns that typed text cannot interrupt (and is dropped during): the
- * "are you still there?" check-in and the goodbye line.
- * @param {unknown} speechId
- */
-function isUninterruptibleSpeechId(speechId) {
-  return typeof speechId === 'string' && (speechId.endsWith('-wake-up') || speechId.endsWith('-hangup-message'));
-}
-
-/**
  * Caption text for the scripted opening turn (speechId `<nonce>-approved-permissions`)
  * when it carries `SILENT_OPENING`: the app sees `SILENT_OPENING_LABEL`, never the raw
  * phrase. `null` for every other turn, including a normal reply that happens to contain
@@ -4167,8 +4178,7 @@ function isUninterruptibleSpeechId(speechId) {
  * @returns {string|null}
  */
 function openingText(speechId, text) {
-  const opening = typeof speechId === 'string' && speechId.endsWith('-approved-permissions');
-  return opening && isSilentOpening(text) ? SILENT_OPENING_LABEL : null;
+  return isOpeningSpeechId(speechId) && isSilentOpening(text) ? SILENT_OPENING_LABEL : null;
 }
 
 

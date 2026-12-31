@@ -111,7 +111,7 @@ jsDelivr serves any file straight from a pushed tag by its real repo path. It ha
 
 ```html
 <script type="module">
-  import { KalturaAvatarSession } from 'https://cdn.jsdelivr.net/gh/kaltura/intelligent-agents-sdk@v1.43.0/src/experience/index.js';
+  import { KalturaAvatarSession } from 'https://cdn.jsdelivr.net/gh/kaltura/intelligent-agents-sdk@v1.44.0/src/experience/index.js';
 </script>
 ```
 
@@ -832,7 +832,7 @@ The `Presenter` helper (`./experience/presenter`, its own subpath so apps that d
 
 </details>
 
-The constructor option `oneNavPerTurn: true` guards against the agent firing a second `navigate_to_slide` call within the same spoken turn (same or different target). The second call is suppressed until the next turn.
+The constructor option `oneNavPerTurn: true` guards against the agent firing a second `navigate_to_slide` call within the same spoken turn (same or different target). The second call is suppressed until the next request.
 
 The constructor option `deckOutline: true` adds a full-deck `{slide_num, title}[]` outline to every context payload as a top-level `outline` key. Use it instead of hand-rolling a topic-to-slide mapping into `BASE_DIRECTIVE`, which goes stale after a runtime `appendSlide()` because `BASE_DIRECTIVE` is static. Duplicate titles are disambiguated automatically with the colliding slide's first talking point, or its slide number if it has none. Default `false`: no `outline` key unless requested.
 
@@ -879,7 +879,7 @@ The site build publishes `sections.json` with `buildSectionsManifest(pages)`: on
 | Guarantee | How |
 |---|---|
 | Never blocks the turn | `wait_for_response: false`; the plugin never sends a result. |
-| One navigation per turn | `oncePerTurn` (default on): the first call that resolves to a real page wins, the rest drop until `turnStart`. |
+| One navigation per turn | `oncePerTurn` (default on): the first call that resolves to a real page wins, the rest drop until the next request starts (`turnStart` with `isNewTurn: true`). |
 | Never guesses a page | An unknown path is dropped. A sloppy but recognisable path (`Guides/Pause-Resume`) still resolves. |
 | Never fails on a section | key → id → text → subset → Jaccard → page top. |
 | Safe by construction | Only manifest paths are navigable, every URL passes `safeUrl`, the manifest is size-guarded and `sanitizeJson`-cleaned, elements are found by id only. |

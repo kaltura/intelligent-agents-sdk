@@ -27,7 +27,7 @@
  *   exhaust memory before the guard fires. A response exceeding the cap
  *   throws `response_too_large`.
  */
-import { errorFromResponse, errorFromOkBody } from './errors.js';
+import { errorFromResponse, errorFromOkBody, tlsUntrustedError } from './errors.js';
 import { redact } from './redact.js';
 import { uuidv4 } from './ids.js';
 import { pickResponseHeaders, makeResponseNotifier } from './response-headers.js';
@@ -186,6 +186,8 @@ export class Http {
           this.notifyResponse({ method, path, status: res.status, ok: false, attempt: attempt + 1, requestId: reqId, headers: err.headers || {} });
           throw err;
         }
+        const untrusted = tlsUntrustedError(err, path);
+        if (untrusted) throw untrusted;
         const aborted = ctrl.signal.aborted;
         const kErr = errorFromResponse({
           status: NETWORK_ERROR_STATUS, path,

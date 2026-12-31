@@ -83,7 +83,7 @@ At `timeouts.firstFrame` with no frame, the SDK re-subscribes once. A second mis
 | `connect` | A fatal server event (`capacity_unavailable`, `tier_exceeded`, `unsupported_client`) or any other failure in `connect()` |
 | `reconnect` | The socket or a cold reconnect ran out of attempts (`reconnect_failed`) |
 
-`error.retryable` is `true` on `timeout`, `capacity_unavailable`, `whep_timeout`, a `whep_failed` caused by the network, `stv_session_gone`, `ice_failed` and `reconnect_failed`, because the same call can succeed on a later try. A `whep_failed` that carries an HTTP status does not set it. Both fields are also in `error.toJSON()`.
+`error.retryable` is `true` on `timeout`, `capacity_unavailable`, `whep_timeout`, a `whep_failed` caused by the network, `stv_session_gone`, `ice_failed` and `reconnect_failed`, because the same call can succeed on a later try. A `whep_failed` that carries an HTTP status does not set it. Both fields are also in `error.toJSON()`. A `timeout` at `phase: 'serverConnect'` also carries `error.network`, which says whether a filtered network is the cause. See [Find out why a connection failed](resilience-and-failure-handling.md#find-out-why-a-connection-failed).
 
 ```js
 // Retry a connect that can succeed later. Give up on anything else.

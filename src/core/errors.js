@@ -47,6 +47,7 @@ import { redact, redactString } from './redact.js';
  * @property {boolean} [retryable]    True when trying the same call again can succeed. Absent when the SDK has no opinion.
  * @property {number} [retryAfter]    Whole seconds to wait before retrying, from the response's `Retry-After` header (a number of seconds or an HTTP-date). Absent when the header is missing or unreadable.
  * @property {ConnectTimings} [timings]  The connect phases reached before a failed `connect()` (set by the live session, not by the constructor).
+ * @property {object} [network]      Why the network failed, on a live-session `connect()` that failed at the server handshake: `{ cause, blocked, userMessage, report, probes }` (see `checkNetwork`). Host names only.
  * @property {object} [ice]          Sanitized ICE snapshot (candidate counts by type, STUN/TURN error codes, a cause and a hint) on an `ice_failed` error. No addresses or credentials.
  * @property {unknown} [cause]        The error this one wraps, when the SDK replaced it with a clearer one.
  */
@@ -70,6 +71,7 @@ export class KalturaError extends Error {
     /** @type {boolean|undefined} */ this.retryable = problem.retryable;
     /** @type {number|undefined} */ this.retryAfter = problem.retryAfter;
     /** @type {object|undefined} */ this.ice = problem.ice;
+    /** @type {object|undefined} */ this.network = problem.network;
     if (problem.cause !== undefined) Object.defineProperty(this, 'cause', { value: problem.cause, enumerable: false, writable: true, configurable: true });
   }
 
@@ -84,6 +86,7 @@ export class KalturaError extends Error {
       ...(this.retryable !== undefined && { retryable: this.retryable }),
       ...(this.retryAfter !== undefined && { retryAfter: this.retryAfter }),
       ...(this.ice !== undefined && { ice: this.ice }),
+      ...(this.network !== undefined && { network: this.network }),
     };
   }
 }
@@ -223,6 +226,26 @@ export function errorFromResponse({ status, path, body, requestId, headers }) {
     requestId,
     headers,
     body,
+  });
+}
+
+/** Node error codes, on `err.cause.code` of a failed `fetch`, that mean the server's certificate chain was not accepted. */
+const TLS_UNTRUSTED_CODES = new Set(['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'CERT_UNTRUSTED']);
+
+/**
+ * A `tls_untrusted` error when a failed `fetch` was refused over the server's certificate chain, else `null`.
+ * The usual cause is a firewall or proxy that inspects TLS traffic and signs with its own certificate authority.
+ * The same call gets the same answer, so it is not retryable.
+ * @param {unknown} err The error `fetch` threw. @param {string} path
+ * @returns {KalturaError|null}
+ */
+export function tlsUntrustedError(err, path) {
+  const e = /** @type {any} */ (err);
+  const reason = e?.cause?.code ?? e?.code;
+  if (typeof reason !== 'string' || !TLS_UNTRUSTED_CODES.has(reason)) return null;
+  return new KalturaError({
+    type: BASE + 'tls_untrusted', title: 'tls untrusted', status: 0, instance: path, code: 'tls_untrusted', retryable: false, cause: err,
+    detail: `The server's TLS certificate was not accepted (${reason}). This happens when a firewall or proxy that inspects traffic signs with its own certificate authority, which this machine does not trust. Ask the network owner to exempt the Kaltura hosts from TLS inspection (see docs/NETWORK-REQUIREMENTS.md), or trust the proxy's authority with NODE_EXTRA_CA_CERTS. Do not turn certificate checks off.`,
   });
 }
 

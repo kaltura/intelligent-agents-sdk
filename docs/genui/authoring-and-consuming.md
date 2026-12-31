@@ -57,7 +57,7 @@ Call it directly with `mountWidget(descriptor, targetEl, { replace?, onAction?, 
 
 ### Live vs. headless dispatch
 
-In the live socket runtime, `.start()` subscribes to `session.on('brainSegment')` and flushes on `turnEnd`/`avatarStopTalking`, resetting on `interrupted`. `clearOnTurnStart` (default `true`) also resets the assembler and `clear()`s `rendered`/`last` on the session's `turnStart` event (re-emitted from the raw `agent_start_speech` socket event). So a widget from turn N never lingers into turn N+1. Set `false` for intentional cross-turn persistence. `.stop()` removes the session listeners and flushes any in-flight widget. Call it when the session ends or the view unmounts.
+In the live socket runtime, `.start()` subscribes to `session.on('brainSegment')` and flushes on `turnEnd`/`avatarStopTalking`, resetting on `interrupted`. `clearOnTurnStart` (default `true`) also resets the assembler and `clear()`s `rendered`/`last` on the session's `turnStart` event for a new request (see [New request or continuation](../wire-protocol/end-to-end-turn.md#8-end-to-end-turn-what-fires-in-order)). So a widget from request N never lingers into request N+1. Set `false` for intentional cross-turn persistence. `.stop()` removes the session listeners and flushes any in-flight widget. Call it when the session ends or the view unmounts.
 
 Headless, call `.render(runtimeName, widget)` (or `.render(segment)`) per segment from a `conversations.stream()` feed. This is the reliable path.
 

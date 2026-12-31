@@ -1,0 +1,106 @@
+{
+ "scenario": "S1",
+ "name": "spoken turns after a spoken opening",
+ "capturedFrom": "live-verify-turn-timing.mjs",
+ "steps": [
+  {
+   "t": 1931,
+   "in": "generatingSpeech",
+   "speechId": "p7PH-approved-permissions"
+  },
+  {
+   "t": 2112,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2126,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2401,
+   "in": "stvFinishedGenerating",
+   "speechId": "p7PH-approved-permissions"
+  },
+  {
+   "t": 4526,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 13769,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 14983,
+   "in": "agent_start_speech",
+   "speechId": "7WRd-transcript-What can you help me with?",
+   "isNewTurn": false
+  },
+  {
+   "t": 15531,
+   "in": "generatingSpeech",
+   "speechId": "7WRd-transcript-What can you help me with?"
+  },
+  {
+   "t": 15678,
+   "in": "generatingSpeech",
+   "speechId": "7WRd-transcript-What can you help me with?"
+  },
+  {
+   "t": 15873,
+   "in": "agentTurnToTalk",
+   "userTranscription": "What can you help me with?"
+  },
+  {
+   "t": 15890,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 17826,
+   "in": "stvFinishedGenerating",
+   "speechId": "7WRd-transcript-What can you help me with?"
+  },
+  {
+   "t": 30863,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 45007,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 46373,
+   "in": "agent_start_speech",
+   "speechId": "nSk7-transcript-Tell me one more thing about that.",
+   "isNewTurn": true
+  },
+  {
+   "t": 46856,
+   "in": "generatingSpeech",
+   "speechId": "nSk7-transcript-Tell me one more thing about that."
+  },
+  {
+   "t": 47011,
+   "in": "generatingSpeech",
+   "speechId": "nSk7-transcript-Tell me one more thing about that."
+  },
+  {
+   "t": 47063,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Tell me one more thing about that."
+  },
+  {
+   "t": 47078,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 48847,
+   "in": "stvFinishedGenerating",
+   "speechId": "nSk7-transcript-Tell me one more thing about that."
+  },
+  {
+   "t": 59649,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

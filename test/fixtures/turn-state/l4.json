@@ -1,0 +1,96 @@
+{
+ "scenario": "L4",
+ "name": "one continuous spoken request at 85 words per minute",
+ "capturedFrom": "live-verify-turn-state.mjs",
+ "tools": {
+  "next": "next_slide_2h1f",
+  "goto": "goto_slide_2h1f",
+  "nav": "go_to_2h1f"
+ },
+ "steps": [
+  {
+   "t": 1876,
+   "in": "generatingSpeech",
+   "speechId": "EHMe-approved-permissions"
+  },
+  {
+   "t": 2067,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2078,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2110,
+   "in": "stvFinishedGenerating",
+   "speechId": "EHMe-approved-permissions"
+  },
+  {
+   "t": 2961,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 13527,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 18235,
+   "in": "agent_start_speech",
+   "speechId": "bZHp-transcript-I would like to know in a few words what kinds of things you can do for me today.",
+   "isNewTurn": false
+  },
+  {
+   "t": 22332,
+   "in": "agent_start_speech",
+   "speechId": "cnKF-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page.",
+   "isNewTurn": false
+  },
+  {
+   "t": 30112,
+   "in": "agent_start_speech",
+   "speechId": "axp5-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page. And then I would also like you to explain how you decide which one to use when I ask for something step by step and in order.",
+   "isNewTurn": false
+  },
+  {
+   "t": 30873,
+   "in": "agent_raw_text",
+   "speechId": "axp5-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page. And then I would also like you to explain how you decide which one to use when I ask for something step by step and in order.",
+   "tool": "go_to_2h1f {\"path\": \"/alpha/\"}"
+  },
+  {
+   "t": 31591,
+   "in": "generatingSpeech",
+   "speechId": "axp5-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page. And then I would also like you to explain how you decide which one to use when I ask for something step by step and in order."
+  },
+  {
+   "t": 31591,
+   "in": "generatingSpeech",
+   "speechId": "axp5-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page. And then I would also like you to explain how you decide which one to use when I ask for something step by step and in order."
+  },
+  {
+   "t": 31734,
+   "in": "agent_end_turn",
+   "speechId": "axp5-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page. And then I would also like you to explain how you decide which one to use when I ask for something step by step and in order."
+  },
+  {
+   "t": 31777,
+   "in": "agentTurnToTalk",
+   "userTranscription": "I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides"
+  },
+  {
+   "t": 31791,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 32172,
+   "in": "stvFinishedGenerating",
+   "speechId": "axp5-transcript-I would like to know in a few words what kinds of things you can do for me today. For example, moving through the slides are taking me to a page. And then I would also like you to explain how you decide which one to use when I ask for something step by step and in order."
+  },
+  {
+   "t": 34995,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

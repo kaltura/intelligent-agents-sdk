@@ -1,0 +1,86 @@
+{
+ "scenario": "S4",
+ "name": "one long spoken question",
+ "capturedFrom": "live-verify-turn-timing.mjs",
+ "steps": [
+  {
+   "t": 1911,
+   "in": "generatingSpeech",
+   "speechId": "R1i5-approved-permissions"
+  },
+  {
+   "t": 2089,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2106,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2356,
+   "in": "stvFinishedGenerating",
+   "speechId": "R1i5-approved-permissions"
+  },
+  {
+   "t": 4427,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 13840,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 17411,
+   "in": "agent_start_speech",
+   "speechId": "ckK3-transcript-I would like to understand in some detail how this works so first.",
+   "isNewTurn": false
+  },
+  {
+   "t": 19177,
+   "in": "agent_start_speech",
+   "speechId": "ItE5-transcript-I would like to understand in some detail how this works so first. Tell me what you can help me with.",
+   "isNewTurn": false
+  },
+  {
+   "t": 24941,
+   "in": "agent_start_speech",
+   "speechId": "yUH5-transcript-I would like to understand in some detail how this works so first. Tell me what you can help me with. and then explain how a person would normally get started with UN, then describe what kinds of questions.",
+   "isNewTurn": false
+  },
+  {
+   "t": 28640,
+   "in": "agent_start_speech",
+   "speechId": "7rBk-transcript-I would like to understand in some detail how this works so first. Tell me what you can help me with. and then explain how a person would normally get started with UN, then describe what kinds of questions. You handle best-end which ones you would rather hand over to a human colleague.",
+   "isNewTurn": false
+  },
+  {
+   "t": 29269,
+   "in": "generatingSpeech",
+   "speechId": "7rBk-transcript-I would like to understand in some detail how this works so first. Tell me what you can help me with. and then explain how a person would normally get started with UN, then describe what kinds of questions. You handle best-end which ones you would rather hand over to a human colleague."
+  },
+  {
+   "t": 29479,
+   "in": "agentTurnToTalk",
+   "userTranscription": "I would like to understand in some detail how this works so first. Tell me what you can help me with. and then explain h"
+  },
+  {
+   "t": 29497,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 29656,
+   "in": "generatingSpeech",
+   "speechId": "7rBk-transcript-I would like to understand in some detail how this works so first. Tell me what you can help me with. and then explain how a person would normally get started with UN, then describe what kinds of questions. You handle best-end which ones you would rather hand over to a human colleague."
+  },
+  {
+   "t": 33989,
+   "in": "stvFinishedGenerating",
+   "speechId": "7rBk-transcript-I would like to understand in some detail how this works so first. Tell me what you can help me with. and then explain how a person would normally get started with UN, then describe what kinds of questions. You handle best-end which ones you would rather hand over to a human colleague."
+  },
+  {
+   "t": 62556,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}
