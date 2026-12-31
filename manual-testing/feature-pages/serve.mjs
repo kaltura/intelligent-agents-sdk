@@ -252,7 +252,7 @@ async function readJson(req) {
 }
 
 /** Endpoints that change state and so accept POST only. Every other endpoint is GET only. */
-const POST_ENDPOINTS = new Set(['catalog-init', 'catalog-scope']);
+const POST_ENDPOINTS = new Set(['catalog-init', 'catalog-scope', 'side-delete']);
 
 /**
  * Wrap an async function so parallel and repeated calls share one run. A failed run is forgotten, so the next call tries again.
@@ -495,6 +495,14 @@ async function main() {
       srsBaseUrl: init?.srsBaseUrl ?? null,
       turnServerUrl: init?.turnServerUrl ?? null,
     }),
+    // The side-question page asks on a fork. Only a thread of the page's own user is deleted.
+    'side-delete': async (_req, body) => {
+      const ks = await admin(120);
+      const thread = await kaltura.threads.get(String(body?.threadId ?? ''), ks);
+      if (thread.user_id !== userId) throw new Error('not a thread of the page user');
+      const gone = await kaltura.threads.delete([thread.id], ks, { confirmPermanent: true });
+      return { deleted: gone.totalCount };
+    },
     variables: async () => kaltura.application.getCustomVariables(/** @type {any} */ (ids).agentId, await admin(120)),
     'catalog-init': () => catalogInit(),
     'catalog-state': async () => {

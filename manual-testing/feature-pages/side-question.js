@@ -1,5 +1,5 @@
 import { Management } from '../../src/management/index.js';
-import { $, getConfig, fillRows, logLine, ready, describe } from './common.js';
+import { $, getConfig, api, fillRows, logLine, ready, describe } from './common.js';
 
 const cfg = await getConfig();
 const kaltura = new Management({ partnerId: cfg.partnerId, genieUrl: cfg.genieUrl });
@@ -34,8 +34,7 @@ $('side').addEventListener('click', () => run('side', async () => {
   // A user token always stores its turns, so ask on a fork and delete the fork.
   const turn = await kaltura.converseOnce(cfg.configId, 'What word did I ask you to remember? One word only.', { shared_message_id: s.messageId }, ks);
   s.side = turn.text;
-  const gone = await kaltura.threads.delete([turn.threadId], ks, { confirmPermanent: true });
-  s.sideDeleted = gone.totalCount === 1;
+  s.sideDeleted = (await api('side-delete', { threadId: turn.threadId })).deleted === 1;
   s.sideSaved = await count(s.threadId);
 }));
 $('fork').addEventListener('click', () => run('fork', async () => {
