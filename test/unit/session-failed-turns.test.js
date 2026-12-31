@@ -153,8 +153,84 @@ test('tap mode: interrupt() sends an empty tap while a reply talks or is pending
   await settle();
   socket.emitted.length = 0;
   session.interrupt();
+  await settle();
+  assert.deepEqual(wire(socket), ['tapToTalkStart', 'tapToTalkEnd']);
+  end(socket, 's-one');
   await p;
   assert.deepEqual(wire(socket), ['tapToTalkStart', 'tapToTalkEnd', 'tapToTalkStart', 'marker', 'two', 'tapToTalkEnd']);
+  session.disconnect();
+});
+
+test('tap mode: after interrupting a reply that has not talked, typed text waits for that reply to end', async () => {
+  const { session, socket } = await connected({ tap: true });
+  await session.speak('q');
+  start(socket, 's1');
+  session.interrupt();
+  const p = session.speak('one');
+  await settle();
+  assert.deepEqual(textsEntered(socket), ['q'], 'sent now it would never be spoken');
+  end(socket, 's1');
+  await p;
+  assert.deepEqual(textsEntered(socket), ['q', 'one']);
+  assert.equal(session.responsePending, true);
+  session.disconnect();
+});
+
+test('tap mode: a stopped reply that reports no end releases held text after 3 s', async (t) => {
+  const { session, socket } = await connected({ tap: true });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await session.speak('q');
+  session.interrupt();
+  session.speak('one');
+  await settle();
+  t.mock.timers.tick(3000);
+  assert.deepEqual(textsEntered(socket), ['q', 'one']);
+  session.disconnect();
+});
+
+test('tap mode: text released by a waiting client tool keeps its pending signal', async () => {
+  const { session, socket } = await connected({ tap: true });
+  await session.speak('one');
+  const p = session.speak('two');
+  await settle();
+  start(socket, 's1');
+  seg(socket, 's1', 'tool', 'show_form {}', { tool_metadata: { id: 't1', wait_for_response: true } });
+  await p;
+  assert.deepEqual(textsEntered(socket), ['one', 'two']);
+  assert.equal(session.responsePending, true);
+  session.disconnect();
+});
+
+test('a cold reconnect keeps held text until the new opening ends, and forgets the old reply wait', async () => {
+  const { session, socket } = await connected({ tap: true });
+  await session.speak('one');
+  let sent = null;
+  const p = session.speak('two').then((v) => { sent = v; });
+  await settle();
+  const rebuild = session._coldReconnect('test');
+  await settle();
+  await rebuild;
+  assert.equal(sent, null);
+  assert.deepEqual(textsEntered(socket), ['one']);
+  socket.server('stvStartedTalking', {});
+  socket.server('stvFinishedTalking', { agentContent: 'Hi again.' });
+  await settle();
+  assert.equal(sent, true, 'sent when the opening ends, not after the old 30 s wait');
+  await p;
+  assert.deepEqual(textsEntered(socket), ['one', 'two']);
+  session.disconnect();
+});
+
+test('a cold reconnect during the opening does not double the opening text', async () => {
+  const { session, socket } = await connected();
+  const stops = events(session, 'avatarStopTalking');
+  const opening = (room) => socket.server('generatingSpeech', { speechId: `${room}-approved-permissions`, text: 'Hi there. ' });
+  opening('r1');
+  await session._coldReconnect('test');
+  opening('r2');
+  socket.server('stvStartedTalking', {});
+  socket.server('stvFinishedTalking', {});
+  assert.equal(stops.at(-1)[1].text, 'Hi there. ');
   session.disconnect();
 });
 

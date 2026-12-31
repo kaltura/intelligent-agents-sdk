@@ -282,7 +282,8 @@ export class Lifecycle {
    * patch sets a `sendInsightEmail` `action` together with `eventConditions`
    * (and an `eventType` of `analysis_updated`, or none). `{ emailOnEveryUpdate:
    * true }` skips it. The webhook rule applies to a webhook `action` the same
-   * way, and `{ webhookOnEveryUpdate: true }` skips it.
+   * way, and `{ webhookOnEveryUpdate: true }` skips it. Before it refuses a
+   * webhook patch with no `eventType`, the SDK reads the stored rule.
    *
    * Send the full `eventConditions` list, not only the new condition. The SDK
    * cannot see stored conditions, so a patch that leaves out
@@ -312,7 +313,12 @@ export class Lifecycle {
     const patchType = /** @type {any} */ (patch.action)?.actionType;
     if (patch.eventConditions !== undefined && WEBHOOK_ACTIONS.includes(patchType)
       && (patch.eventType === undefined || patch.eventType === 'analysis_updated') && opts.webhookOnEveryUpdate !== true) {
-      requireWebhookTrigger(patch.eventConditions, patchType, 'lifecycle.update');
+      try {
+        requireWebhookTrigger(patch.eventConditions, patchType, 'lifecycle.update');
+      } catch (err) {
+        // A patch with no `eventType` can be for a rule on another event, where the guard does not apply.
+        if (patch.eventType !== undefined || /** @type {any} */ (await this.get(id, ks))?.eventType === 'analysis_updated') throw err;
+      }
     }
     /** @type {Record<string,unknown>} */
     const wire = { id };

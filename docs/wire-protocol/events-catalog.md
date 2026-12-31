@@ -32,7 +32,7 @@ Direction: `→` the client emits, `←` the server emits. This catalog lists th
 
 `endTapToTalk()` ends the capture window, and the resulting turn arrives through `agentTurnToTalk` like any open-mic turn.
 
-**Typed text.** In tap-to-talk mode send it inside the pair: `tapToTalkStart`, marker, text, `tapToTalkEnd`. An empty pair interrupts the reply. `speak()` and `interrupt()` do both, and `speak()` holds a new text while the last turn has no spoken reply. In open mic never wrap text: it creates a duplicate turn.
+**Typed text.** In tap-to-talk mode send it inside the pair: `tapToTalkStart`, marker, text, `tapToTalkEnd`. An empty pair interrupts the reply. Text sent right after it, while that reply has not started to talk, is never spoken: `speak()` holds it until the reply ends. `speak()` and `interrupt()` do both, and `speak()` holds a new text while the last turn has no spoken reply. In open mic never wrap text: it creates a duplicate turn.
 
 **Use it only while the session is in tap-to-talk mode:** an agent configured with `isTapToTalk: true`, or after `setTapToTalkMode(true)`. Mixing tap-to-talk with open-mic turn-taking is unreliable. The SDK enforces this: `startTapToTalk()` throws `capability_disabled` unless `capabilities.tapToTalk` is set.
 

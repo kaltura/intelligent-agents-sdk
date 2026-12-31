@@ -917,7 +917,8 @@ function optionalText(v, where, max) {
 
 /** @param {object} obj @param {readonly string[]} allowed @param {string} where */
 function assertKnownKeys(obj, allowed, where) {
-  const extra = Object.keys(obj).find((k) => !allowed.includes(k));
+  // An unknown key set to null, false or undefined carries no setting, so a read-back list passes.
+  const extra = Object.keys(obj).find((k) => !allowed.includes(k) && ![null, false, undefined].includes(/** @type {any} */ (obj)[k]));
   if (extra !== undefined) throw bad(`${where}: unknown key "${extra}". Allowed: ${allowed.join(', ')}.`);
 }
 
@@ -946,7 +947,7 @@ function buildFormField(p, where) {
  * `null` or `undefined` is left out, so a list you read back is accepted as is.
  * PURE; throws `bad_request` before any network call: no form, a form with no
  * field, an unknown key or field type, a repeated `id`, or a text over its
- * limit. A single form object is wrapped into a list.
+ * limit. An unknown key set to `null` or `false` is dropped, not refused. A single form object is wrapped into a list.
  * @param {UserPropertiesForm|(UserPropertiesForm & {secondaryTitle?:string})|Array<UserPropertiesForm & {secondaryTitle?:string}>} forms
  * @returns {UserPropertiesForm[]}
  */

@@ -316,7 +316,7 @@ test('lifecycle.create and update refuse a webhook rule on analysis_updated with
     const action = webhookAction(actionType);
     await assert.rejects(() => mgmt.lifecycle.create({ ...EMAIL_BODY, action, eventConditions: AGENT_SCOPE }, ADMIN_KS), refused, actionType);
     await assert.rejects(() => mgmt.lifecycle.create({ ...EMAIL_BODY, action, eventConditions: AGENT_SCOPE }, ADMIN_KS, { emailOnEveryUpdate: true }), refused, 'the email opt-out does not cover webhooks');
-    await assert.rejects(() => mgmt.lifecycle.update(RULE.id, { action, eventConditions: AGENT_SCOPE }, ADMIN_KS), refused, actionType);
+    await assert.rejects(() => mgmt.lifecycle.update(RULE.id, { eventType: 'analysis_updated', action, eventConditions: AGENT_SCOPE }, ADMIN_KS), refused, actionType);
   }
   assert.equal(ff.calls.length, 0, 'the check fires before any HTTP call');
 
@@ -330,6 +330,20 @@ test('lifecycle.create and update refuse a webhook rule on analysis_updated with
   }
   assert.equal(ff.calls.length, 10);
   assert.ok(ff.calls.every((c) => !('webhookOnEveryUpdate' in c.body)), 'the option is not sent');
+});
+
+test('lifecycle.update with no eventType reads the stored rule before refusing a webhook patch', async () => {
+  let stored = 'session_ended';
+  const { mgmt, ff } = harness([
+    { match: 'lifecycle/get', respond: () => ({ status: 200, body: { ...RULE, eventType: stored } }) },
+    { match: 'lifecycle/update', respond: (req) => ({ status: 200, body: { ...RULE, ...req.body } }) },
+  ]);
+  const patch = { action: webhookAction('sendConversationWebhook'), eventConditions: AGENT_SCOPE };
+  await mgmt.lifecycle.update(RULE.id, patch, ADMIN_KS);
+  assert.equal(ff.calls.length, 2, 'one read, one write');
+  stored = 'analysis_updated';
+  await assert.rejects(() => mgmt.lifecycle.update(RULE.id, patch, ADMIN_KS), (e) => e.code === 'lifecycle_webhook_unfiltered');
+  assert.equal(ff.calls.length, 3, 'no write');
 });
 
 test('lifecycle.delete requires confirmPermanent, then deletes by id, returning {removed, success, _meta} (no in-use scan)', async () => {

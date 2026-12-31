@@ -1786,3 +1786,15 @@ test('a mounted form draws section headings and typed inputs, and submits typed 
     assert.equal(submit().team_size, 3);
   } finally { delete globalThis.document; }
 });
+
+test('a mounted number field accepts decimals', async () => {
+  globalThis.document = fakeDom();
+  try {
+    const { renderUserPropertiesForm } = await import('../../src/experience/genui/renderers/user-properties-form.js');
+    const { mountWidget } = await import('../../src/experience/genui/renderers/mount.js');
+    const root = mountWidget(renderUserPropertiesForm({ sections: [{ title: 'S', fields: [{ key: 'budget', type: 'number' }, { key: 'note', type: 'text' }] }] }), document.createElement('div'));
+    const [budget, note] = findAll(root, (n) => n.tagName === 'INPUT');
+    assert.equal(budget.step, 'any');
+    assert.equal(note.step, undefined);
+  } finally { delete globalThis.document; }
+});

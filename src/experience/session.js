@@ -536,7 +536,8 @@ export class KalturaAvatarSession extends Emitter {
     this._heldTurns = [];
     // Tap-to-talk mode: a typed or tapped turn whose reply has not talked yet (`id` is its speech id,
     // null until the server starts it). speak() holds text while this is set.
-    /** @type {{id:string|null}|null} */ this._tapReply = null;
+    /** @type {{id:string|null, stopped?:boolean}|null} */ this._tapReply = null;
+    this._replyWaitsForApp = false;   // the segment being handled holds a client tool that waits
     /** @type {any} */ this._tapReplyTimer = null;
     /** @type {string|null} */ this._failedSpeechId = null;   // one turnFailed per reply
     this._lastSpeechLine = '';   // the last generatingSpeech, to drop an exact repeat
@@ -1672,7 +1673,7 @@ export class KalturaAvatarSession extends Emitter {
   }
 
   /** Whether typed text must wait: the server cannot take it now, or it would be lost. */
-  _mustHold() { return this._uninterruptibleTurn || this._tapToTalkActive || this._tapReply !== null; }
+  _mustHold() { return this._coldReconnecting || this._uninterruptibleTurn || this._tapToTalkActive || this._tapReply !== null; }
 
   /**
    * Send everything speak() held as ONE turn, one text per line, and resolve every held call
@@ -1742,7 +1743,8 @@ export class KalturaAvatarSession extends Emitter {
 
   /**
    * Barge in on the avatar (yield the turn). In tap-to-talk mode this sends an empty tap while the
-   * avatar talks or a reply is pending: a pending reply is then not spoken.
+   * avatar talks or a reply is pending: a pending reply is then not spoken, and typed text is
+   * held until it ends, at most 3 s.
    * @throws {KalturaError} `invalid_state` when not connected or while a tap is open.
    */
   interrupt() {
@@ -1758,7 +1760,11 @@ export class KalturaAvatarSession extends Emitter {
       this._clearBrainWatchdog();
       this._settleResponsePending();
       this._turnMonitor.quiet();
-      this._tapReplied();
+      if (this.speaking) { this._tapReplied(); return; }
+      // A stopped reply that has not talked is still being written. Text sent now is mixed into
+      // it and never spoken, so hold until it ends.
+      this._awaitTapReply(TAP_REPLY_END_GRACE_MS);
+      if (this._tapReply) this._tapReply.stopped = true;
       return;
     }
     this._socket.emit('onTextEntered', buildTextEntered('', false, true));
@@ -2760,7 +2766,7 @@ export class KalturaAvatarSession extends Emitter {
       this._sweepStalePendingToolAcks();
       this._pendingToolAcks.set(call.toolMetadata.id, { name: call.name, at: this._now(), numberKeys: formNumberKeys(call) });
       this._stallHold.add(call.toolMetadata.id);   // silence now means the app has not answered yet
-      if (this._tapReply && this._tapReply.id !== null) this._tapReplied();   // the reply now waits for the app, so typed text can go
+      this._replyWaitsForApp = true;
     }
     const schema = this._toolCallSchemas.get(call.name);
     if (schema) {
@@ -3359,6 +3365,12 @@ export class KalturaAvatarSession extends Emitter {
       else if (d?.type) this._settleResponsePending();
       // The server reports a failed turn as an `error` segment and sends no end-of-speech for it.
       if (d?.type === 'error') this._failTurn(p?.speechId, d);
+      // The reply now waits for the app, so typed text can go. After the settle above, so the
+      // released turn keeps its own pending signal.
+      if (this._replyWaitsForApp) {
+        this._replyWaitsForApp = false;
+        if (this._tapReply && this._tapReply.id !== null) this._tapReplied();
+      }
       this.emit('brainSegment', d);
     });
     // NOTE: agent_start_speech (with its "preparing…"/think control) marks the START of the
@@ -3400,7 +3412,13 @@ export class KalturaAvatarSession extends Emitter {
       this._turnMonitor.turnStart({ turnId: p?.turnId, speechId: p?.speechId, isNewTurn: p?.isNewTurn });
       this.emit('turnStart', { speechId: p?.speechId, turnId: p?.turnId, isNewTurn, serverIsNewTurn: p?.isNewTurn });
     });
-    socket.on('agent_end_turn', (p) => { if (this._tapReply && this._tapReply.id === p?.speechId) this._armTapReplyTimer(TAP_REPLY_END_GRACE_MS); this._turnBoundary.ended(p?.speechId); this._settleResponsePending(); this._checkEmptyTurn(); this.emit('turnEnd', { speechId: p?.speechId, turnId: p?.turnId }); });
+    socket.on('agent_end_turn', (p) => {
+      const stopped = !!this._tapReply?.stopped;   // the reply interrupt() stopped has ended
+      if (!stopped && this._tapReply && this._tapReply.id === p?.speechId) this._armTapReplyTimer(TAP_REPLY_END_GRACE_MS);
+      this._turnBoundary.ended(p?.speechId); this._settleResponsePending(); this._checkEmptyTurn();
+      if (stopped) this._tapReplied();   // after the settle, so the released turn keeps its pending signal
+      this.emit('turnEnd', { speechId: p?.speechId, turnId: p?.turnId });
+    });
     socket.on('stvFinishedGenerating', (p) => { this._turnBoundary.activity(p?.speechId); this._settleResponsePending(); this._checkEmptyTurn(); this._turnMonitor.finishedGenerating(p?.speechId); this.emit('turnEnd', { speechId: p?.speechId }); });
     socket.on('generatingSpeech', (p) => {
       // The same line can arrive twice. Report it once.
@@ -4018,6 +4036,11 @@ export class KalturaAvatarSession extends Emitter {
     // utterance that happens to repeat the kickoff text. The kickoff itself is not re-sent
     // (`_kickoffSent` stays true — one kickoff per session object).
     this._kickoffEcho = null;
+    // So do the pending tap-mode reply and the lines kept from the old opening. Held text stays
+    // and goes out when the rebuilt session's opening ends.
+    this._dropTapReply();
+    this._openingLine = '';
+    this._lastSpeechLine = '';
     const reuseSocket = attempt === 0 && this.state === 'reconnecting';   // see doc comment above; a retry always opens a fresh socket
     if (attempt === 0 && !reuseSocket) { this._setState('reconnecting'); this.emit('reconnecting', { reason: why, attempt: ++this._reconnectAttempt, maxAttempts: this._maxReconnect, cold: true }); }
     if (this._isEnding()) { this._coldReconnecting = false; return; }   // disconnect() landed between the trigger and here

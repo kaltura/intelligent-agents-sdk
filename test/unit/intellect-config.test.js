@@ -108,6 +108,11 @@ test('buildUserPropertiesForms refuses callStage and unknown keys', () => {
   assert.throws(oneField({ options: [] }), bad(/properties\[0\]: unknown key "options"/));
 });
 
+test('buildUserPropertiesForms drops an unknown key that carries no setting', () => {
+  const [form] = buildUserPropertiesForms([{ extra: null, properties: [{ key: 'a', min_length: null, read_only: false }] }]);
+  assert.deepEqual(form, { properties: [{ key: 'a', type: 'text' }] });
+});
+
 test('buildUserPropertiesForms refuses a field type outside FORM_FIELD_TYPES and a non-boolean required', () => {
   for (const type of ['str', 'int', 'bool', 'list']) assert.throws(oneField({ type }), bad(/type must be one of text, email, number, phone, date, checkbox/));
   assert.throws(oneField({ required: 'yes' }), bad(/required must be true or false/));

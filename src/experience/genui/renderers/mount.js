@@ -251,6 +251,7 @@ const BUILDERS = {
       input.name = safeText(f.key, 200);
       input.type = htmlInputType(f.type);
       const im = inputMode(f.type); if (im) input.inputMode = im;
+      if (f.type === 'number' || f.type === 'float') input.step = 'any';   // the browser default allows whole numbers only
       const checkbox = f.type === 'bool' || f.type === 'checkbox';
       if (checkbox) { input.checked = f.knownValue === 'true' || f.knownValue === true; }
       else if (f.knownValue) input.value = safeText(f.knownValue, 1000);

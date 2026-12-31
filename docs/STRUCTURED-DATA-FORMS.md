@@ -38,7 +38,7 @@ The call replaces the list of forms. Every other key in `initialized_variables` 
 | `label`, `placeholder`, `section` | Optional, up to 200 characters. Fields with the same `section` are grouped. |
 | `required` | Optional boolean. |
 
-`buildUserPropertiesForms()` checks the list before any network call and throws `bad_request`. It refuses unknown keys, unknown types, a repeated `id`, and `callStage` (say when to ask in `purpose`).
+`buildUserPropertiesForms()` checks the list before any network call and throws `bad_request`. It refuses unknown keys (one set to `null` or `false` is dropped), unknown types, a repeated `id`, and `callStage` (say when to ask in `purpose`).
 
 To remove every form, call `mgmt.intellectConfig.clearUserPropertiesForms(configId, adminKs)`. `setUserPropertiesForms` with an empty list throws `bad_request`.
 
