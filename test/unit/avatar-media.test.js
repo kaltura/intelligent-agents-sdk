@@ -872,3 +872,18 @@ test('nothing logs and nothing warns when logger / onWarning are unset (defaults
   assert.equal(await m.setSinkId('x'), false);
   assert.equal(await m.resumePlayback(), true);
 });
+
+test('resumePlayback calls every play() before it waits for any', async () => {
+  const calls = [];
+  const pending = [];
+  const el = (name) => ({ srcObject: null, paused: true, play() { calls.push(name); return new Promise((r) => pending.push(r)); } });
+  const { m } = media({ videoEl: el('video'), audioEl: el('audio') });
+  arrive(m, 'video'); arrive(m, 'audio');
+  await tick();
+  calls.length = 0;
+  pending.length = 0;
+  const done = m.resumePlayback();
+  assert.deepEqual(calls, ['video', 'audio'], "both inside the caller's gesture, while the first is still pending");
+  for (const resolve of pending) resolve();
+  assert.equal(await done, true);
+});

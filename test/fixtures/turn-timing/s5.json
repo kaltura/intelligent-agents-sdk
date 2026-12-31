@@ -1,0 +1,106 @@
+{
+ "scenario": "S5",
+ "name": "user keeps talking after the agent started answering a partial question",
+ "capturedFrom": "live-verify-turn-timing.mjs",
+ "steps": [
+  {
+   "t": 1810,
+   "in": "generatingSpeech",
+   "speechId": "ezGN-approved-permissions"
+  },
+  {
+   "t": 2011,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2025,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2283,
+   "in": "stvFinishedGenerating",
+   "speechId": "ezGN-approved-permissions"
+  },
+  {
+   "t": 4267,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 13878,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 16772,
+   "in": "agent_start_speech",
+   "speechId": "CJmy-transcript-Tell me what you can help me with in one short sentence.",
+   "isNewTurn": false
+  },
+  {
+   "t": 17307,
+   "in": "generatingSpeech",
+   "speechId": "CJmy-transcript-Tell me what you can help me with in one short sentence."
+  },
+  {
+   "t": 17308,
+   "in": "generatingSpeech",
+   "speechId": "CJmy-transcript-Tell me what you can help me with in one short sentence."
+  },
+  {
+   "t": 17521,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Tell me what you can help me with in one short sentence."
+  },
+  {
+   "t": 17541,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 18351,
+   "in": "stvFinishedGenerating",
+   "speechId": "CJmy-transcript-Tell me what you can help me with in one short sentence."
+  },
+  {
+   "t": 19645,
+   "in": "agentInterrupted"
+  },
+  {
+   "t": 19645,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 21716,
+   "in": "agent_start_speech",
+   "speechId": "JZMk-transcript-And also tell me what you cannot do.",
+   "isNewTurn": true
+  },
+  {
+   "t": 22212,
+   "in": "generatingSpeech",
+   "speechId": "JZMk-transcript-And also tell me what you cannot do."
+  },
+  {
+   "t": 22259,
+   "in": "generatingSpeech",
+   "speechId": "JZMk-transcript-And also tell me what you cannot do."
+  },
+  {
+   "t": 22460,
+   "in": "agentTurnToTalk",
+   "userTranscription": "And also tell me what you cannot do."
+  },
+  {
+   "t": 22473,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 23552,
+   "in": "stvFinishedGenerating",
+   "speechId": "JZMk-transcript-And also tell me what you cannot do."
+  },
+  {
+   "t": 31516,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

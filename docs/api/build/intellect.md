@@ -103,10 +103,10 @@ const fields = await mgmt.application.getCustomPrompts(ks);
 |-------|---------|
 | `base_directive` | Global system instruction |
 | `force_language` | English name of the forced reply language (e.g. `"Hebrew"`). Replies come back in that language whatever the user writes or speaks. `null` or `""` clears it. Set it via `mgmt.setForcedLanguage`, which also sets the agent's `asr.language` so speech recognition matches |
-| `opening_phrase` | The line spoken as the first turn of every avatar session, a template rendered once per session. The intellect owns it. `null` clears it; `SILENT_OPENING` makes the opening silent so the browser sends the first turn with `kickoff` (ElevenLabs voices only, not Cartesia). Set via `intellectConfig.setOpeningPhrase`. Guide: [START-THE-CONVERSATION.md § Personalize the opening](../../START-THE-CONVERSATION.md#personalize-the-opening) |
-| `model_configuration` | `{ model_id?, max_output_tokens?, thinking_level?, include_thoughts?, temperature?, provider? }`; every key optional, `null` uses the defaults. `model_id` is any model id string; `MODEL_IDS` lists known ones (region-prefixed and plain `claude-*` names, and Gemini ids). `thinking_level` is one of `THINKING_LEVELS` (`none`, `minimal`, `low`, `medium`, `high`). Not every model uses it, so check the effect with one live turn. `include_thoughts` is a boolean. `temperature` 0..1. `provider` is `vertex` or `bedrock`, the cloud that serves the model. Any other key or value throws `bad_request` before the request. Set via `intellectConfig.setModelConfiguration`. Which models answer depends on your partner's region. `MODEL_IDS` in the JSDoc says which ids answered a live turn. Verify with `converseOnce` after switching |
+| `opening_phrase` | The line spoken as the first turn of every avatar session, a template rendered once per session. The intellect owns it. `null` clears it; `SILENT_OPENING` makes the opening silent so the browser sends the first turn with `kickoff`. Set via `intellectConfig.setOpeningPhrase`. Guide: [START-THE-CONVERSATION.md § Personalize the opening](../../START-THE-CONVERSATION.md#personalize-the-opening) |
+| `model_configuration` | `{ model_id?, max_output_tokens?, thinking_level?, include_thoughts?, temperature?, provider? }`; every key optional, `null` uses the defaults. You can write back the object you read: `labels` and `type` pass through and `null` keys are left out. `model_id` is any model id string; `MODEL_IDS` lists known ones (region-prefixed and plain `claude-*` names, and Gemini ids). `thinking_level` is one of `THINKING_LEVELS` (`none`, `minimal`, `low`, `medium`, `high`). Not every model uses it, so check the effect with one live turn. `include_thoughts` is a boolean. `temperature` 0..1. `provider` is `vertex` or `bedrock`, the cloud that serves the model. Any other key or value throws `bad_request` before the request. Set via `intellectConfig.setModelConfiguration`. Which models answer depends on your partner's region. `MODEL_IDS` in the JSDoc says which ids answered a live turn. Verify with `converseOnce` after switching |
 | `thread_start_tools` | Tool ids that run once when a thread starts, before the first turn. Use an `api` tool (a `code` tool needs an account Kaltura support has enabled, see [Tools](tools-and-secrets.md#code-tool)). The result is not given to the model and never appears as a `tool` segment. An `api` tool with `wait_for_response:false` runs without waiting; the others are waited for. A failing tool does not fail the conversation. Set via `intellectConfig.setThreadStartTools` (same entry forms as `tool_ids`); `[]` clears |
-| `avatar_summary_config` | `{ prompt?, analysis?, template?, content_type? }` for the end-of-session summary of avatar sessions. `analysis` maps output keys to descriptions, `template` is a template over those keys, `content_type` is one of `SUMMARY_CONTENT_TYPES` (`text`/`html`/`html_with_js`). The summary is stored on the thread as a `summary` message. `null` restores defaults. Set via `intellectConfig.setAvatarSummaryConfig` |
+| `avatar_summary_config` | `{ prompt?, analysis?, template?, content_type? }` for the end-of-session summary of avatar sessions. `analysis` maps output keys to descriptions, `template` is a template over those keys and over variables every session provides, such as request variables (the SDK warns about them, and a missing one fails the whole summary), `content_type` is one of `SUMMARY_CONTENT_TYPES` (`text`/`html`/`html_with_js`). The summary is stored on the thread as a `summary` message. `null` restores defaults. Set via `intellectConfig.setAvatarSummaryConfig` |
 | `glossary` | Domain terms (e.g. `"HLS: HTTP Live Streaming"`) |
 | `capabilities` | Enable or disable features. See [Capabilities](#capabilities) |
 | `allow_client_variables` | Allow `{{vars}}` injection per request. On by default for a new intellect |
@@ -116,9 +116,11 @@ const fields = await mgmt.application.getCustomPrompts(ks);
 | `skill_ids` | Skill references `{ id, mode, condition? }`. `mode` is one of `SKILL_MODES` (`adhoc`, `adhoc-save`, `preloaded`); `condition` is an optional [condition](#conditions) (e.g. `sys__avatar_enabled`). Partner-level Skill CRUD lives at `mgmt.skills`; link via `intellectConfig.setSkillIds`. Shared skills and unusable ids: [Skills](../management-operations.md#skills) |
 | `mcp_servers` | MCP server configs the intellect can call. Set via `intellectConfig.setMcpServers`. See [MCP-INTEGRATIONS.md](../../MCP-INTEGRATIONS.md) |
 | `secrets` | Named secrets for tool OAuth (write-only, masked on read) |
-| `user_properties_forms` | Structured-data forms the agent asks for. Set via `intellectConfig.setUserPropertiesForms`. Fields, types and titles: [STRUCTURED-DATA-FORMS.md](../../STRUCTURED-DATA-FORMS.md) |
+| `initialized_variables` | Request variables fixed on the intellect. `user_properties_forms` in it holds the structured-data forms: set them with `intellectConfig.setUserPropertiesForms`. See [STRUCTURED-DATA-FORMS.md](../../STRUCTURED-DATA-FORMS.md) |
 
 `temperature: 0` does not make replies repeatable. The same prompt can still return different text, so do not rely on it for fixed output.
+
+A `base_directive` or `prompts[]` value that uses `.format` or `{% include %}` saves, but every reply is then empty. `conversations.send` throws `empty_reply`.
 
 ### Conditions
 
@@ -164,7 +166,7 @@ Each is `"on"` / `"off"` / `"disabled"`:
 | Key | Default | What it does |
 |-----|---------|-------------|
 | `avatar` | OFF | Enable avatar video conversation |
-| `avatar_filler` | OFF | Avatar speaks filler while thinking. The server generates the phrasing. `base_directive` and persona text do not change it |
+| `avatar_filler` | OFF | No effect. The name is accepted |
 | `generate_followup_questions` | ON | Suggest next questions |
 | `use_knowledge_base` | ON | RAG over the linked knowledge base |
 | `use_content_search` | ON | Search media entry metadata |
@@ -178,7 +180,7 @@ Each is `"on"` / `"off"` / `"disabled"`:
 | `kaltura_genie_experiences` | ON | Enable structured GenUI experiences |
 | `screen_share_analysis` | OFF | Analyze a shared screen |
 | `avatar_show_content` | OFF | Enable in-avatar content display |
-| `think_process` | OFF | Stream the model's reasoning as `think` segments before the answer. When off, one short status placeholder `think` segment is still emitted |
+| `think_process` | OFF | Keep it off. With it on, a reply can hold no answer text. When off, one short status placeholder `think` segment is emitted |
 | `set_vars_tool` | OFF | Gives the agent a built-in `set_variable` tool |
 
 > When you set `capabilities` directly, send the full dict. To change one key, use `mgmt.intellects.setCapability`. It reads the current dict and re-sends it with your change.

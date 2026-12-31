@@ -128,7 +128,7 @@ There are two session modes, and they are NOT interchangeable. Scripted sessions
 
 The protocol above describes the **interactive** path. The scripted path has no text-in of its own: the SDK wraps only `say-audio`. You provide pre-rendered speech audio (for example, from your own TTS call) and its duration. Full auth/lifecycle details: [Scripted-Video sessions](api/scripted-video.md).
 
-Agents with no avatar run in audio/phone mode, which this SDK does not support end to end. See [audio-channels.md §5b](wire-protocol/audio-channels.md#5b-audio-mode-webrtc-separate-from-the-asr-uplink).
+A live session needs an agent with exactly one avatar. Otherwise `connect()` fails with `unsupported_client`. For a text-only agent, use `KalturaChatSession`.
 
 ---
 

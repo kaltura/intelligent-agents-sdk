@@ -171,7 +171,15 @@ test('parseToolCall lifts tool_metadata', () => {
     type: 'tool', content: 'navigate_to_slide {"slide_num": 4}',
     tool_metadata: { id: 'req-1', name: 'navigate_to_slide', args: { slide_num: 4 }, type: 'client', wait_for_response: true },
   });
-  assert.deepEqual(c.toolMetadata, { id: 'req-1', waitForResponse: true, type: 'client' });
+  assert.deepEqual(c.toolMetadata, { id: 'req-1', waitForResponse: true, type: 'client', args: { slide_num: 4 } });
+});
+
+test('parseToolCall keeps tool_metadata.args, where a form definition arrives, without prototype keys', () => {
+  const args = JSON.parse('{"form_id":0,"title":"Demo","__proto__":{"x":1},"sections":[{"fields":[{"key":"company","known_value":"Acme"}]}]}');
+  const c = parseToolCall({ type: 'tool', content: 'show_user_properties_form {"form_id": 0}', tool_metadata: { id: 'req-1', args, wait_for_response: true } });
+  assert.deepEqual(c.args, { form_id: 0 });
+  assert.deepEqual(c.toolMetadata.args, { form_id: 0, title: 'Demo', sections: [{ fields: [{ key: 'company', known_value: 'Acme' }] }] });
+  assert.equal(Object.hasOwn(c.toolMetadata.args, '__proto__'), false);
 });
 
 test('parseToolCall: no tool_metadata on the segment → toolMetadata absent, not synthesized', () => {

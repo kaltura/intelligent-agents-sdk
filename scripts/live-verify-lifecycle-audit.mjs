@@ -14,6 +14,7 @@
  *   1  setup               agent stack, 6 insight settings
  *   2  clean set           producer rule + email rule: no findings on either
  *   3  planted defects     one rule per code: unscoped_rule, email_on_session_ended, email_unfiltered,
+ *                          webhook_unfiltered (both webhook action types, and the create refusal),
  *                          changed_keys_unproduced, insight_setting_disabled, insight_setting_missing,
  *                          agent_not_found, duplicate_agent_ids, template_tokens_unproduced,
  *                          rule_disabled, dtc_without_forms, template_missing_or_deleted, badges_unfiltered,
@@ -145,6 +146,14 @@ try {
   await plant('unscoped', { eventType: 'session_ended', eventConditions: [{ field: 'object.user_id', operator: 'eq', value: `lva-never-${tag}` }], action: insight(sOther.id) }, ['unscoped_rule'], { partnerWide: true });
   await plant('email_ended', { eventType: 'session_ended', eventConditions: scope(agentId), action: preset }, ['email_on_session_ended']);
   await plant('email_unfiltered', { eventType: 'analysis_updated', eventConditions: scope(agentId), action: preset }, ['email_unfiltered'], { emailOnEveryUpdate: true });
+  // The webhook target uses the reserved .invalid domain, and the agent runs no conversation, so nothing is called.
+  for (const [label, actionType] of [['webhook_unfiltered', 'sendWebhook'], ['conversation_webhook_unfiltered', 'sendConversationWebhook']]) {
+    const body = { eventType: 'analysis_updated', eventConditions: scope(agentId), action: { actionType, webhook: { appId: `lva-${tag}`, target: { url: 'https://lva.invalid/hook' } } } };
+    let code;
+    try { await mk(`${label}_refused`, body); } catch (e) { code = e?.code; }
+    report.check(`3-create-refuses-${label}`, code === 'lifecycle_webhook_unfiltered', { code });
+    await plant(label, body, ['webhook_unfiltered'], { webhookOnEveryUpdate: true });
+  }
   await plant('keys_unproduced', { eventType: 'analysis_updated', eventConditions: [...scope(agentId), changed('SUMMARY', 'TOPIC', 'CUSTOM', KEY('N'))], action: preset }, ['changed_keys_unproduced']);
   await plant('agent_ghost', { eventType: 'session_ended', eventConditions: scope(agentId, `lva-ghost-${tag}`), action: insight(sTopic.id) }, ['agent_not_found']);
   await plant('agent_dup', { eventType: 'session_ended', eventConditions: scope(agentId, agentId), action: insight(sTopic.id) }, ['duplicate_agent_ids']);
@@ -173,7 +182,8 @@ try {
   // A DTC rule may write any key, so key checks on its agent are skipped. It goes in after the key checks above.
   // It only flags an intellect with no forms. A fresh scratch intellect has none.
   const intellect = await kaltura.intellects.get(stack.configId, admin.ks);
-  const hasForms = Array.isArray(intellect.user_properties_forms) && intellect.user_properties_forms.length > 0;
+  const forms = intellect.initialized_variables?.user_properties_forms;
+  const hasForms = Array.isArray(forms) && forms.length > 0;
   await plant('dtc', { eventType: 'session_ended', eventConditions: scope(agentId), action: { actionType: 'triggerDtcKai' } }, hasForms ? [] : ['dtc_without_forms']);
   const withDtc = await kaltura.lifecycle.audit(admin.ks, { agentIds: [agentId] });
   if (want.dtc) expectCodes('3-planted', withDtc.findings, { dtc: want.dtc });

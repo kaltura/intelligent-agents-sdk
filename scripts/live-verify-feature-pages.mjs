@@ -132,7 +132,7 @@ async function drive(base) {
       await stepClick('#side', 'side');
       await stepClick('#fork', 'fork');
       const st = await text('#state');
-      check('side-question-unsaved-ask-adds-no-message', cell(st, 'saved messages in thread') === '1' && cell(st, 'saved messages after side question') === '1' && (cell(st, 'side answer') || '').length > 0, { saved: cell(st, 'saved messages in thread'), afterSide: cell(st, 'saved messages after side question') });
+      check('side-question-adds-no-message', cell(st, 'saved messages in thread') === '1' && cell(st, 'saved messages after side question') === '1' && /pelican/i.test(cell(st, 'side answer') || '') && cell(st, 'side thread deleted') === 'true', { saved: cell(st, 'saved messages in thread'), afterSide: cell(st, 'saved messages after side question'), answer: (cell(st, 'side answer') || '').slice(0, 40), deleted: cell(st, 'side thread deleted') });
       check('side-question-fork-makes-new-thread', cell(st, 'fork thread') === 'new thread' && Number(cell(st, 'saved messages in fork')) >= 1 && cell(st, 'saved messages in source after fork') === '1', { fork: cell(st, 'fork thread'), forkSaved: cell(st, 'saved messages in fork'), source: cell(st, 'saved messages in source after fork') });
       await shot('side-question');
 

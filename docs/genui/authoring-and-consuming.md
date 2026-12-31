@@ -8,7 +8,7 @@ Set capabilities **at intellect creation** (the agent's configuration). Do not c
 
 `kind` is `tool`, `segment`, `mode`, or `prompt`. This only names the mechanism that gates the capability on or off. It says nothing about whether the capability's *content* is persona-steerable.
 
-`avatar_filler` (`kind: 'prompt'`) is the exception to watch for. Its filler phrasing is NOT reliably steerable via `base_directive`, even though it streams as a "spoken" segment alongside `avatar`/`text` (see [../wire-protocol/events-catalog.md](../wire-protocol/events-catalog.md)). Disable the capability if the default phrasing doesn't fit your persona.
+`avatar_filler` has no effect. The name is accepted.
 
 | Capability | Default | Kind | Gates runtime | Notes |
 |---|---|---|---|---|
@@ -21,7 +21,7 @@ Set capabilities **at intellect creation** (the agent's configuration). Do not c
 | `avatar_show_content` | **OFF** | prompt | (avatar visual push) | None |
 | `use_knowledge_base` | **ON** | tool | (feeds `sources`) | `async_search_knowledge_base` RAG |
 
-The structured data-collection form (`user-properties-form`) is configured via the intellect's `user_properties_forms` field, not a boolean capability. On the wire this field is a LIST of `{call_stage, properties:[{key,type}]}` forms. `setUserPropertiesForms` accepts a single form object and wraps it into a one-element list.
+Structured data forms are configured with `intellectConfig.setUserPropertiesForms`, not a boolean capability. See [Structured data forms](../STRUCTURED-DATA-FORMS.md).
 
 Every capability and its default is listed in [Configure an Intellect](../api/build/intellect.md#configure-an-intellect).
 
@@ -57,7 +57,7 @@ Call it directly with `mountWidget(descriptor, targetEl, { replace?, onAction?, 
 
 ### Live vs. headless dispatch
 
-In the live socket runtime, `.start()` subscribes to `session.on('brainSegment')` and flushes on `turnEnd`/`avatarStopTalking`, resetting on `interrupted`. `clearOnTurnStart` (default `true`) also resets the assembler and `clear()`s `rendered`/`last` on the session's `turnStart` event (re-emitted from the raw `agent_start_speech` socket event). So a widget from turn N never lingers into turn N+1. Set `false` for intentional cross-turn persistence. `.stop()` removes the session listeners and flushes any in-flight widget. Call it when the session ends or the view unmounts.
+In the live socket runtime, `.start()` subscribes to `session.on('brainSegment')` and flushes on `turnEnd`/`avatarStopTalking`, resetting on `interrupted`. `clearOnTurnStart` (default `true`) also resets the assembler and `clear()`s `rendered`/`last` on the session's `turnStart` event for a new request (see [New request or continuation](../wire-protocol/end-to-end-turn.md#8-end-to-end-turn-what-fires-in-order)). So a widget from request N never lingers into request N+1. Set `false` for intentional cross-turn persistence. `.stop()` removes the session listeners and flushes any in-flight widget. Call it when the session ends or the view unmounts.
 
 Headless, call `.render(runtimeName, widget)` (or `.render(segment)`) per segment from a `conversations.stream()` feed. This is the reliable path.
 
@@ -118,7 +118,7 @@ Without `opts.markdown`, the summary renders as flat escaped text.
 | summary | `kgenui__bullet`, `kgenui__chapters`, `kgenui__chapter` |
 | video-gallery, content-gallery (video slides) | `kgenui__player`, `kgenui__play`, `kgenui__play-glyph` |
 | external-video | `kgenui__embed` (iframe wrap) |
-| user-properties-form | `kgenui__form`, `kgenui__field`, `kgenui__label`, `kgenui__help` |
+| user-properties-form | `kgenui__form`, `kgenui__section`, `kgenui__field`, `kgenui__label`, `kgenui__help` |
 | user-properties-form and graded-question (free-text input/submit) | `kgenui__input`, `kgenui__submit` |
 | graded-question | `kgenui__prompt`, `kgenui__feedback`, `kgenui__explanation`, `kgenui__options-group`, `kgenui__options`, `kgenui__option-label`, `kgenui__radio`, `kgenui__answer-echo` |
 | Opt-in markdown (`{markdown:true}`) | `kgenui__markdown`, `kgenui__md-h`, `kgenui__md-p`, `kgenui__md-list`, `kgenui__md-code`, `kgenui__md-pre`, `kgenui__md-link`, and `kgenui__table` (a GFM table in markdown output) |

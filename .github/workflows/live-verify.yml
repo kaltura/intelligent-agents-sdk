@@ -145,7 +145,7 @@ concurrency:
 jobs:
   changes:
     name: Setup · Detect changed paths
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
     permissions:
       contents: read
       pull-requests: read   # paths-filter lists the PR files through the API
@@ -188,7 +188,9 @@ jobs:
       engines: ${{ steps.groups.outputs.engines }}
     steps:
       - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 🔍 Which live-verify jobs does this change actually touch?
         id: filter
@@ -823,7 +825,7 @@ jobs:
     if: |
       github.event_name == 'workflow_dispatch' || github.event.schedule == '0 3 * * *' ||
       ((github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && needs.changes.outputs['group-api'] == 'true')
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
     timeout-minutes: 30
     environment: live-verify
     env:
@@ -831,11 +833,15 @@ jobs:
       LIVE_STEP_RETRIES: ${{ github.event.inputs.retry == 'false' && '0' || '1' }}
     steps:
       - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 🟢 Node.js and dependencies
         timeout-minutes: 10
         uses: ./.github/actions/node-deps
+        with:
+          cache: ''
 
       # Unauthenticated GETs only. When the backend is down, this fails with one clear
       # "backend unavailable" error and every live step below is skipped.
@@ -1057,16 +1063,32 @@ jobs:
           done
           if [ -z "$url" ]; then echo "cloudflared did not report a tunnel URL"; cat cloudflared.log; exit 1; fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
-          for i in $(seq 1 20); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "$url/mcp" || true)
+          # A new tunnel name takes a while to resolve. Wait for a public resolver to know it before
+          # asking the runner's resolver: a "no such name" answer is cached longer than this step lasts.
+          host=${url#https://}
+          for i in $(seq 1 45); do
+            curl -s --max-time 5 -H 'accept: application/dns-json' "https://cloudflare-dns.com/dns-query?name=$host&type=A" | grep -q '"Answer"' && break
+            sleep 2
+          done
+          sleep 5
+          # Fail here when it never answers: the backend could not reach the server either,
+          # and every MCP check would fail.
+          code=000 rc=0
+          for i in $(seq 1 60); do
+            code=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "$url/mcp") && rc=0 || rc=$?
             [ -n "$code" ] && [ "$code" != "000" ] && break
             sleep 1
           done
+          if [ -z "$code" ] || [ "$code" = "000" ]; then
+            echo "::error title=Tunnel unreachable::$url never answered (curl exit $rc), so the MCP checks cannot run."
+            cat cloudflared.log
+            exit 1
+          fi
 
       # setMcpServers/describe, tool calls, auth headers, allowedTools, OAuth consent, against the real Kaltura API (production)
       - name: Resources · MCP servers
         id: live_verify_mcp
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && (needs.changes.outputs.all == 'true' || needs.changes.outputs['mcp'] == 'true') }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && (needs.changes.outputs.all == 'true' || needs.changes.outputs['mcp'] == 'true') && steps.tunnel.outcome == 'success' }}
         # 15 for the verify phase and its retry, plus room for provision, which runs first.
         timeout-minutes: 20
         env:
@@ -1083,7 +1105,7 @@ jobs:
           node scripts/live-step.mjs --log live-verify-mcp-verify-output.log -- node scripts/live-verify-mcp.mjs --target=nvp1 --phase=verify
 
       - name: Resources · MCP servers · clean up provisioned intellects
-        if: ${{ always() && steps.setup.outcome == 'success' && (needs.changes.outputs.all == 'true' || needs.changes.outputs['mcp'] == 'true') }}
+        if: ${{ always() && steps.live_verify_mcp.outcome != 'skipped' }}
         timeout-minutes: 15
         env:
           NVP1_AGENTIC_PARTNER_ID: ${{ secrets.AGENTIC_PARTNER_ID }}
@@ -1109,11 +1131,31 @@ jobs:
 
       - name: 📝 Write job summary
         if: always()
+        env:
+          LIVE_VERIFY_OUTCOME: ${{ steps.live_verify.outcome }}
+          LIVE_VERIFY_CONVERSATION_SURFACE_OUTCOME: ${{ steps.live_verify_conversation_surface.outcome }}
+          LIVE_VERIFY_THREADS_MESSAGES_FEEDBACK_OUTCOME: ${{ steps.live_verify_threads_messages_feedback.outcome }}
+          LIVE_VERIFY_REQUEST_VARS_OUTCOME: ${{ steps.live_verify_request_vars.outcome }}
+          LIVE_VERIFY_SITE_NAV_OUTCOME: ${{ steps.live_verify_site_nav.outcome }}
+          LIVE_VERIFY_SESSION_TYPES_OUTCOME: ${{ steps.live_verify_session_types.outcome }}
+          LIVE_VERIFY_CAPABILITIES_OUTCOME: ${{ steps.live_verify_capabilities.outcome }}
+          LIVE_VERIFY_AGENTS_OUTCOME: ${{ steps.live_verify_agents.outcome }}
+          LIVE_VERIFY_LIFECYCLE_AUDIT_OUTCOME: ${{ steps.live_verify_lifecycle_audit.outcome }}
+          LIVE_VERIFY_DOCTOR_MATRIX_OUTCOME: ${{ steps.live_verify_doctor_matrix.outcome }}
+          LIVE_VERIFY_DOCTOR_OUTCOME: ${{ steps.live_verify_doctor.outcome }}
+          LIVE_VERIFY_AVATARS_OUTCOME: ${{ steps.live_verify_avatars.outcome }}
+          LIVE_VERIFY_CATALOG_OUTCOME: ${{ steps.live_verify_catalog.outcome }}
+          LIVE_VERIFY_INTELLECTS_CONVERSATIONS_OUTCOME: ${{ steps.live_verify_intellects_conversations.outcome }}
+          LIVE_VERIFY_KNOWLEDGE_OUTCOME: ${{ steps.live_verify_knowledge.outcome }}
+          LIVE_VERIFY_AUTHORING_OUTCOME: ${{ steps.live_verify_authoring.outcome }}
+          LIVE_VERIFY_SKILLS_OUTCOME: ${{ steps.live_verify_skills.outcome }}
+          LIVE_VERIFY_TOOLS_OUTCOME: ${{ steps.live_verify_tools.outcome }}
+          LIVE_VERIFY_MCP_OUTCOME: ${{ steps.live_verify_mcp.outcome }}
         run: |
           if [ -f live-verify-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Smoke — ${{ steps.live_verify.outcome }}"
+              echo "### Smoke — ${LIVE_VERIFY_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-output.log
@@ -1123,7 +1165,7 @@ jobs:
           if [ -f live-verify-conversation-surface-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Conversation · Push, analysis, feedback, composition — ${{ steps.live_verify_conversation_surface.outcome }}"
+              echo "### Conversation · Push, analysis, feedback, composition — ${LIVE_VERIFY_CONVERSATION_SURFACE_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-conversation-surface-output.log
@@ -1133,7 +1175,7 @@ jobs:
           if [ -f live-verify-threads-messages-feedback-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Conversation · Threads, messages, share — ${{ steps.live_verify_threads_messages_feedback.outcome }}"
+              echo "### Conversation · Threads, messages, share — ${LIVE_VERIFY_THREADS_MESSAGES_FEEDBACK_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-threads-messages-feedback-output.log
@@ -1143,7 +1185,7 @@ jobs:
           if [ -f live-verify-request-vars-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Conversation · request_vars and sys__* variables — ${{ steps.live_verify_request_vars.outcome }}"
+              echo "### Conversation · request_vars and sys__* variables — ${LIVE_VERIFY_REQUEST_VARS_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-request-vars-output.log
@@ -1153,7 +1195,7 @@ jobs:
           if [ -f live-verify-site-nav-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Conversation · go_to site navigation — ${{ steps.live_verify_site_nav.outcome }}"
+              echo "### Conversation · go_to site navigation — ${LIVE_VERIFY_SITE_NAV_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-site-nav-output.log
@@ -1163,7 +1205,7 @@ jobs:
           if [ -f live-verify-session-types-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Conversation · Session types and token reach — ${{ steps.live_verify_session_types.outcome }}"
+              echo "### Conversation · Session types and token reach — ${LIVE_VERIFY_SESSION_TYPES_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-session-types-output.log
@@ -1173,7 +1215,7 @@ jobs:
           if [ -f live-verify-capabilities-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · Read paths and lifecycle — ${{ steps.live_verify_capabilities.outcome }}"
+              echo "### Resources · Read paths and lifecycle — ${LIVE_VERIFY_CAPABILITIES_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-capabilities-output.log
@@ -1183,7 +1225,7 @@ jobs:
           if [ -f live-verify-agents-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · Agents — ${{ steps.live_verify_agents.outcome }}"
+              echo "### Resources · Agents — ${LIVE_VERIFY_AGENTS_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-agents-output.log
@@ -1193,7 +1235,7 @@ jobs:
           if [ -f live-verify-lifecycle-audit-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · Lifecycle audit — ${{ steps.live_verify_lifecycle_audit.outcome }}"
+              echo "### Resources · Lifecycle audit — ${LIVE_VERIFY_LIFECYCLE_AUDIT_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-lifecycle-audit-output.log
@@ -1203,7 +1245,7 @@ jobs:
           if [ -f live-verify-doctor-matrix-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · Doctor matrix — ${{ steps.live_verify_doctor_matrix.outcome }}"
+              echo "### Resources · Doctor matrix — ${LIVE_VERIFY_DOCTOR_MATRIX_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-doctor-matrix-output.log
@@ -1213,7 +1255,7 @@ jobs:
           if [ -f live-verify-doctor-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · Doctor — ${{ steps.live_verify_doctor.outcome }}"
+              echo "### Resources · Doctor — ${LIVE_VERIFY_DOCTOR_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-doctor-output.log
@@ -1223,7 +1265,7 @@ jobs:
           if [ -f live-verify-avatars-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · Avatars — ${{ steps.live_verify_avatars.outcome }}"
+              echo "### Resources · Avatars — ${LIVE_VERIFY_AVATARS_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-avatars-output.log
@@ -1233,7 +1275,7 @@ jobs:
           if [ -f live-verify-catalog-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · Catalog — ${{ steps.live_verify_catalog.outcome }}"
+              echo "### Resources · Catalog — ${LIVE_VERIFY_CATALOG_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-catalog-output.log
@@ -1243,7 +1285,7 @@ jobs:
           if [ -f live-verify-intellects-conversations-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · Intellects — ${{ steps.live_verify_intellects_conversations.outcome }}"
+              echo "### Resources · Intellects — ${LIVE_VERIFY_INTELLECTS_CONVERSATIONS_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-intellects-conversations-output.log
@@ -1253,7 +1295,7 @@ jobs:
           if [ -f live-verify-knowledge-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · Knowledge — ${{ steps.live_verify_knowledge.outcome }}"
+              echo "### Resources · Knowledge — ${LIVE_VERIFY_KNOWLEDGE_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-knowledge-output.log
@@ -1263,7 +1305,7 @@ jobs:
           if [ -f live-verify-authoring-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · Authoring — ${{ steps.live_verify_authoring.outcome }}"
+              echo "### Resources · Authoring — ${LIVE_VERIFY_AUTHORING_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-authoring-output.log
@@ -1273,7 +1315,7 @@ jobs:
           if [ -f live-verify-skills-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · Skills — ${{ steps.live_verify_skills.outcome }}"
+              echo "### Resources · Skills — ${LIVE_VERIFY_SKILLS_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-skills-output.log
@@ -1283,7 +1325,7 @@ jobs:
           if [ -f live-verify-tools-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · Tools — ${{ steps.live_verify_tools.outcome }}"
+              echo "### Resources · Tools — ${LIVE_VERIFY_TOOLS_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-tools-output.log
@@ -1293,7 +1335,7 @@ jobs:
           if [ -f live-verify-mcp-provision-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Resources · MCP servers — ${{ steps.live_verify_mcp.outcome }}"
+              echo "### Resources · MCP servers — ${LIVE_VERIFY_MCP_OUTCOME}"
               echo
               echo '```'
               tail -n 60 live-verify-mcp-verify-output.log 2>/dev/null || tail -n 60 live-verify-mcp-provision-output.log 2>/dev/null || true
@@ -1307,7 +1349,7 @@ jobs:
     if: |
       github.event_name == 'workflow_dispatch' || github.event.schedule == '0 3 * * *' ||
       ((github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && needs.changes.outputs['group-browser'] == 'true')
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
     timeout-minutes: 40
     environment: live-verify
     env:
@@ -1330,7 +1372,7 @@ jobs:
         # webkit never runs the chroma-key and mic script. Linux WebKitGTK has no
         # built-in H264 decoder, and apt-installing GStreamer's H264 plugins
         # doesn't fix it either — Playwright's WebKit build on Linux doesn't
-        # decode through them, so this leg can never pass on ubuntu-26.04.
+        # decode through them, so this leg can never pass on the Linux runners.
         # A macos-14 runner (real AVFoundation decode) was tried instead and
         # hit a worse, unresolved blocker: the job hangs indefinitely
         # requesting camera/mic permissions, almost certainly macOS's TCC
@@ -1343,17 +1385,22 @@ jobs:
         engine: ${{ fromJSON(needs.changes.outputs.engines) }}
     steps:
       - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 🟢 Node.js and dependencies
         timeout-minutes: 10
         uses: ./.github/actions/node-deps
+        with:
+          cache: ''
 
       - name: 🎭 Install ${{ matrix.engine }}
         timeout-minutes: 16
         uses: ./.github/actions/browser
         with:
           engine: ${{ matrix.engine }}
+          cache: 'false'
 
       - name: 🩺 Wait for the backend
         id: setup
@@ -1446,9 +1493,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && (needs.changes.outputs.all == 'true' || needs.changes.outputs['startup-faults'] == 'true') && matrix.engine != 'webkit' }}
         timeout-minutes: 15
         env:
+          ENGINE: ${{ matrix.engine }}
           AGENTIC_PARTNER_ID: ${{ secrets.AGENTIC_PARTNER_ID }}
           AGENTIC_ADMIN_SECRET: ${{ secrets.AGENTIC_ADMIN_SECRET }}
-        run: node scripts/live-step.mjs --log live-verify-startup-faults-output.log -- node scripts/live-verify-startup-faults.mjs --env prod --browser ${{ matrix.engine }}
+        run: node scripts/live-step.mjs --log live-verify-startup-faults-output.log -- node scripts/live-verify-startup-faults.mjs --env prod --browser "$ENGINE"
 
       # Close the avatar video peer, close both peers, answer a re-subscribe with 404, go offline 6 s → each recovers and video decodes again → cleanup
       - name: Session · Reconnect (${{ matrix.engine }})
@@ -1456,9 +1504,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && (needs.changes.outputs.all == 'true' || needs.changes.outputs['reconnect'] == 'true') && matrix.engine != 'webkit' }}
         timeout-minutes: 15
         env:
+          ENGINE: ${{ matrix.engine }}
           AGENTIC_PARTNER_ID: ${{ secrets.AGENTIC_PARTNER_ID }}
           AGENTIC_ADMIN_SECRET: ${{ secrets.AGENTIC_ADMIN_SECRET }}
-        run: node scripts/live-step.mjs --log live-verify-reconnect-output.log -- node scripts/live-verify-reconnect.mjs --env prod --browser ${{ matrix.engine }}
+        run: node scripts/live-step.mjs --log live-verify-reconnect-output.log -- node scripts/live-verify-reconnect.mjs --env prod --browser "$ENGINE"
 
       # Close the page while connected and while connect() runs → the server shows no viewer on the avatar session → cleanup
       - name: Session · Unload (${{ matrix.engine }})
@@ -1466,9 +1515,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && (needs.changes.outputs.all == 'true' || needs.changes.outputs['unload'] == 'true') && matrix.engine != 'webkit' }}
         timeout-minutes: 15
         env:
+          ENGINE: ${{ matrix.engine }}
           AGENTIC_PARTNER_ID: ${{ secrets.AGENTIC_PARTNER_ID }}
           AGENTIC_ADMIN_SECRET: ${{ secrets.AGENTIC_ADMIN_SECRET }}
-        run: node scripts/live-step.mjs --log live-verify-unload-output.log -- node scripts/live-verify-unload.mjs --env prod --browser ${{ matrix.engine }}
+        run: node scripts/live-step.mjs --log live-verify-unload-output.log -- node scripts/live-verify-unload.mjs --env prod --browser "$ENGINE"
 
       # prepare() joins ahead of connect() → connect() reuses the socket and is faster → an unused prepared socket expires with a warning → cleanup
       - name: Session · prepare()
@@ -1523,11 +1573,23 @@ jobs:
 
       - name: 📝 Write job summary
         if: always()
+        env:
+          LIVE_VERIFY_BROWSER_OUTCOME: ${{ steps.live_verify_browser.outcome }}
+          LIVE_VERIFY_AVATAR_MEDIA_OUTCOME: ${{ steps.live_verify_avatar_media.outcome }}
+          LIVE_VERIFY_SESSION_COMPLETE_OUTCOME: ${{ steps.live_verify_session_complete.outcome }}
+          LIVE_VERIFY_FEATURE_PAGES_OUTCOME: ${{ steps.live_verify_feature_pages.outcome }}
+          LIVE_VERIFY_OPENING_PHRASE_OUTCOME: ${{ steps.live_verify_opening_phrase.outcome }}
+          LIVE_VERIFY_AVATAR_FLAG_OUTCOME: ${{ steps.live_verify_avatar_flag.outcome }}
+          LIVE_VERIFY_CONNECT_TIMING_OUTCOME: ${{ steps.live_verify_connect_timing.outcome }}
+          LIVE_VERIFY_KICKOFF_OUTCOME: ${{ steps.live_verify_kickoff.outcome }}
+          LIVE_VERIFY_SET_FORCED_LANGUAGE_OUTCOME: ${{ steps.live_verify_set_forced_language.outcome }}
+          LIVE_VERIFY_CONTEXT_FIELDS_OUTCOME: ${{ steps.live_verify_context_fields.outcome }}
+          ENGINE: ${{ matrix.engine }}
         run: |
           if [ -f live-verify-browser-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Media · Chroma-key and mic (${{ matrix.engine }}) — ${{ steps.live_verify_browser.outcome }}"
+              echo "### Media · Chroma-key and mic (${ENGINE}) — ${LIVE_VERIFY_BROWSER_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-browser-output.log
@@ -1545,7 +1607,7 @@ jobs:
           if [ -f live-verify-avatar-media-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Media · Avatar layouts (${{ matrix.engine }}) — ${{ steps.live_verify_avatar_media.outcome }}"
+              echo "### Media · Avatar layouts (${ENGINE}) — ${LIVE_VERIFY_AVATAR_MEDIA_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-avatar-media-output.log
@@ -1555,7 +1617,7 @@ jobs:
           if [ -f live-verify-session-complete-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Session · session_completed signal (${{ matrix.engine }}) — ${{ steps.live_verify_session_complete.outcome }}"
+              echo "### Session · session_completed signal (${ENGINE}) — ${LIVE_VERIFY_SESSION_COMPLETE_OUTCOME}"
               echo
               echo '```'
               tail -n 60 live-verify-session-complete-output.log
@@ -1565,7 +1627,7 @@ jobs:
           if [ -f live-verify-feature-pages-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Pages · Feature pages (${{ matrix.engine }}): ${{ steps.live_verify_feature_pages.outcome }}"
+              echo "### Pages · Feature pages (${ENGINE}): ${LIVE_VERIFY_FEATURE_PAGES_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-feature-pages-output.log
@@ -1575,7 +1637,7 @@ jobs:
           if [ -f live-verify-opening-phrase-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Session · Opening phrase and Jinja2 variables — ${{ steps.live_verify_opening_phrase.outcome }}"
+              echo "### Session · Opening phrase and Jinja2 variables — ${LIVE_VERIFY_OPENING_PHRASE_OUTCOME}"
               echo
               for md in live-verify-artifacts/opening-phrase-*.md; do
                 [ -f "$md" ] && cat "$md" && echo
@@ -1588,7 +1650,7 @@ jobs:
           if [ -f live-verify-avatar-flag-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Session · Avatar flag in conditions — ${{ steps.live_verify_avatar_flag.outcome }}"
+              echo "### Session · Avatar flag in conditions — ${LIVE_VERIFY_AVATAR_FLAG_OUTCOME}"
               echo
               for md in live-verify-artifacts/avatar-flag-*.md; do
                 [ -f "$md" ] && cat "$md" && echo
@@ -1601,7 +1663,7 @@ jobs:
           if [ -f live-verify-connect-timing-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Silent opening + kickoff — timing ${{ steps.live_verify_connect_timing.outcome }}, scenarios ${{ steps.live_verify_kickoff.outcome }}"
+              echo "### Silent opening + kickoff — timing ${LIVE_VERIFY_CONNECT_TIMING_OUTCOME}, scenarios ${LIVE_VERIFY_KICKOFF_OUTCOME}"
               echo
               echo "#### Startup KPIs (prod, headless Chromium, median ms per arm, cell = median ≤ budget result; a miss fails the timing step)"
               echo
@@ -1636,7 +1698,7 @@ jobs:
           if [ -f live-verify-set-forced-language-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Session · setForcedLanguage — ${{ steps.live_verify_set_forced_language.outcome }}"
+              echo "### Session · setForcedLanguage — ${LIVE_VERIFY_SET_FORCED_LANGUAGE_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-set-forced-language-output.log
@@ -1654,7 +1716,7 @@ jobs:
           if [ -f live-verify-context-fields-output.log ]; then
             echo >> "$GITHUB_STEP_SUMMARY"
             {
-              echo "### Session · Context id and type fields — ${{ steps.live_verify_context_fields.outcome }}"
+              echo "### Session · Context id and type fields — ${LIVE_VERIFY_CONTEXT_FIELDS_OUTCOME}"
               echo
               echo '```'
               tail -n 40 live-verify-context-fields-output.log
@@ -1675,7 +1737,7 @@ jobs:
     name: Live verification
     needs: [changes, live-verify-api, live-verify-browser]
     if: always()
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
     timeout-minutes: 5
     steps:
       - name: Every live job that ran passed, and every job mapped to a changed path ran

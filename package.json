@@ -1,6 +1,6 @@
 {
   "name": "@kaltura/intelligent-agents",
-  "version": "1.43.0",
+  "version": "1.44.0",
   "private": true,
   "description": "Zero-dependency SDK for Kaltura conversational avatar agents — Management (provision/configure/measure) + Experience (live interactive runtime). Grounded only in what the public APIs deliver today.",
   "license": "MIT",
@@ -80,6 +80,8 @@
     "live-verify:kickoff": "node scripts/live-verify-kickoff.mjs",
     "live-verify:opening-phrase": "node scripts/live-verify-opening-phrase.mjs",
     "live-verify:turn": "node scripts/live-verify-turn.mjs",
+    "live-verify:turn-timing": "node scripts/live-verify-turn-timing.mjs",
+    "live-verify:turn-state": "node scripts/live-verify-turn-state.mjs",
     "live-verify:startup-faults": "node scripts/live-verify-startup-faults.mjs",
     "live-verify:reconnect": "node scripts/live-verify-reconnect.mjs",
     "live-verify:unload": "node scripts/live-verify-unload.mjs",

@@ -24,7 +24,7 @@
  *         `toolCallResult`, `toolCallInvalid`, `oauthRequired`,
  *         `oauthRequiredResult`, `error`, `warning`,
  *         `responsePending`, `responseSettled`, `agentActionDenied`, `ended`;
- *       - avatar mode only: `speechChunk`, `avatarStartTalking`,
+ *       - avatar mode only: `turnFailed`, `speechChunk`, `avatarStartTalking`,
  *         `avatarStopTalking`, `interrupted`, `screenShareChanged`,
  *         `mediaReady`, `connectTimings`, `mediaRecovering`, `mediaRecovered`.
  *     Same payload shapes as the transport. Listeners registered on the facade
@@ -57,7 +57,7 @@ import { sanitizeJson } from '../core/safety.js';
  * avatar mode; a chat transport never emits those names.
  */
 const FORWARDED_EVENTS = [
-  'transcript', 'turnStart', 'turnEnd',
+  'transcript', 'turnStart', 'turnEnd', 'turnFailed',
   'toolCall', 'toolCallResult', 'toolCallInvalid',
   'oauthRequired', 'oauthRequiredResult',
   'error', 'warning', 'responsePending', 'responseSettled',
@@ -301,7 +301,7 @@ export class KalturaAgentSession extends Emitter {
   /**
    * ACK a `wait_for_response:true` tool call on the current transport (same
    * contract on both — one wire ACK, two transports).
-   * @param {string} id @param {object} response
+   * @param {string} id @param {object|null} response `null` skips.
    * @returns {Promise<{ok:boolean, reason?:string, status?:number}>}
    */
   async respondToTool(id, response) {

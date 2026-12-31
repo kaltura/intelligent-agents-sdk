@@ -10,7 +10,8 @@
  *   1  clean          no ASR language finding on the fresh agent
  *   2  planted        replies forced to Hebrew while ASR stays English: asr_language_mismatch (error) with autofix
  *                     max_output_tokens 4096: latency_output_tokens
- *   2b silent opening  the older `<blank>` phrase: silent_opening_legacy_phrase (warn). A Cartesia voice with SILENT_OPENING: silent_opening_unsupported_voice (error)
+ *   2b silent opening  the older `<blank>` phrase: silent_opening_legacy_phrase (warn). SILENT_OPENING is quiet on the default and on a Cartesia voice
+ *   2c avatar count    no avatar: avatar_count_not_one (warn)
  *   3  doctorFix      dry run writes nothing, apply sets ASR to Hebrew, a second run is already_applied, undo restores
  *   4  probe          one timed turn, numbers present, config in effect reported
  *   5  CLI            exit codes, --json shape, --fix dry run, --probe
@@ -37,7 +38,7 @@ const report = new Report({ runId, target: target.name });
 let stack;
 let cartesiaStack;
 let admin;
-/** A preset Cartesia voice, to check the provider rule. */
+/** A preset Cartesia voice: a silent opening is fine on it. */
 const CARTESIA_VOICE = 'ec1e269e-9ca0-402f-8a18-58e0e022355a';
 const codes = (r, agentId) => r.findings.filter((f) => f.agentId === agentId || f.agentIds?.includes(agentId)).map((f) => `${f.severity}:${f.code}`);
 
@@ -82,7 +83,13 @@ try {
     .catch((err) => { cartesiaStack = err?.body?.createdSoFar; throw err; });
   cartesiaStack = { configId: created.configId, agentId: created.agentId, widgetId: created.widgetId, avatarId: created.avatarId ?? created.avatarIds?.[0] };
   const cartesia = await kaltura.doctor(admin.ks, { agentIds: [cartesiaStack.agentId] });
-  report.check('2b-silent-opening-on-a-cartesia-voice-is-an-error', cartesia.findings.some((f) => f.agentId === cartesiaStack.agentId && f.code === 'silent_opening_unsupported_voice' && f.severity === 'error'), codes(cartesia, cartesiaStack.agentId));
+  report.check('2b-silent-opening-on-a-cartesia-voice-is-quiet', !cartesia.findings.some((f) => f.agentId === cartesiaStack.agentId && f.code.startsWith('silent_opening_')), codes(cartesia, cartesiaStack.agentId));
+
+  // 2c: a live session needs exactly one avatar
+  report.check('2c-one-avatar-is-quiet', !cartesia.findings.some((f) => f.code === 'avatar_count_not_one' && f.agentId === cartesiaStack.agentId), codes(cartesia, cartesiaStack.agentId));
+  await kaltura.agents.update({ agentId: cartesiaStack.agentId, avatarIds: [] }, admin.ks);
+  const headless = await kaltura.doctor(admin.ks, { agentIds: [cartesiaStack.agentId] });
+  report.check('2c-no-avatar-is-a-warning', headless.findings.some((f) => f.agentId === cartesiaStack.agentId && f.code === 'avatar_count_not_one' && f.severity === 'warn'), codes(headless, cartesiaStack.agentId));
 
   // 3: doctorFix
   const before = (await kaltura.agents.get(agentId, admin.ks)).asr;

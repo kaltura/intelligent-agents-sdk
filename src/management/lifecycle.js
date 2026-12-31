@@ -4,9 +4,8 @@
  * objectType, eventConditions[], action}`, when a matching event
  * fires (e.g. a thread's `session_ended`), every active rule (including
  * preset rules you did not create, see {@link
- * Lifecycle#match}) is evaluated and its `action` runs. Four
- * action shapes are available to callers, passed through as plain objects
- * (not built by the SDK):
+ * Lifecycle#match}) is evaluated and its `action` runs. The action
+ * shapes below are passed through as plain objects (not built by the SDK):
  *
  * - `{actionType:'triggerInsightSettingsKai', insightSettingsIds:string[]}`
  *   — extract one or more previously-defined insights (see
@@ -21,10 +20,9 @@
  *   `session_ended` rule with this action type does nothing. A `recipients`
  *   entry can be a `{{path}}` into the event, e.g. `{{object.user_id}}`. The
  *   action has no `subject` field; set it in the template.
- * - `{actionType:'triggerDtcKai'}` — takes no caller-supplied fields.
- *   Extracts one insight per lead-capture field configured on the target
- *   intellect (`intellectConfig.user_properties_forms`) and is
- *   automatically skipped when none are configured.
+ * - `{actionType:'triggerDtcKai'}`: takes no caller-supplied fields. Do not
+ *   rely on it to turn form fields into insights. Use
+ *   `triggerInsightSettingsKai` with one insight setting per field.
  * - `{actionType:'createBadges', badges:Array<{badgeId:string,
  *   type:'boolean'|'numeric', score?:number, scoreAction?:'upsert'|'delta'}>}`:
  *   gives the conversation's user a badge. `badgeId` is the insight key
@@ -45,7 +43,7 @@ import { paginate } from './paginate.js';
 import { uuidv4, meta } from '../core/ids.js';
 import { requireConfirm, resolveIntellectId } from './agents.js';
 import { KalturaError } from '../core/errors.js';
-import { hasAgentScope, hasEmailTrigger, scopedAgentIds } from './lifecycle-rules.js';
+import { hasAgentScope, hasEmailTrigger, scopedAgentIds, WEBHOOK_ACTIONS } from './lifecycle-rules.js';
 import { auditLifecycleRules } from './lifecycle-audit.js';
 import { auditReport, isNotFound } from './audit-report.js';
 
@@ -91,6 +89,19 @@ function requireEmailTrigger(eventConditions, where) {
   });
 }
 
+/**
+ * Refuse a webhook rule on `analysis_updated` that has no `changed_keys`
+ * condition, for the same reason as {@link requireEmailTrigger}.
+ * @param {unknown} eventConditions @param {string} actionType @param {string} where
+ */
+function requireWebhookTrigger(eventConditions, actionType, where) {
+  if (hasEmailTrigger(eventConditions)) return;
+  throw new KalturaError({
+    type: 'about:blank', title: 'unfiltered webhook rule', code: 'lifecycle_webhook_unfiltered',
+    detail: `${where}: a ${actionType} rule on analysis_updated calls the webhook on every analysis update unless it names the insight keys it waits for. Add {field:'changed_keys', operator:'has_all', value:['SUMMARY', ...]} to eventConditions, or pass { webhookOnEveryUpdate: true } to call it on every update on purpose.`,
+  });
+}
+
 export class Lifecycle {
   /**
    * @param {import('./client.js').Ctx} ctx
@@ -114,7 +125,7 @@ export class Lifecycle {
    * Finding codes: `unscoped_rule`, `agent_not_found`, `duplicate_agent_ids`,
    * `insight_setting_missing`, `insight_setting_disabled`,
    * `too_many_insight_settings`, `email_on_session_ended`, `email_unfiltered`,
-   * `changed_keys_unproduced`, `badges_unfiltered`, `badge_key_unproduced`,
+   * `webhook_unfiltered`, `changed_keys_unproduced`, `badges_unfiltered`, `badge_key_unproduced`,
    * `template_missing_or_deleted`, `template_tokens_unproduced`,
    * `dtc_without_forms`, `rule_disabled`.
    * @param {string} ks (admin)
@@ -192,13 +203,17 @@ export class Lifecycle {
    * `has_any` and a non-empty array of keys, or `contains` with one key. Otherwise it sends on every
    * analysis update, so the SDK throws `code:'lifecycle_email_unfiltered'`.
    * Pass `{ emailOnEveryUpdate: true }` to send on every update on purpose.
+   * A webhook rule (`sendWebhook`, `sendConversationWebhook`) on
+   * `analysis_updated` needs the same condition, or the SDK throws
+   * `code:'lifecycle_webhook_unfiltered'`. Its opt-out is
+   * `{ webhookOnEveryUpdate: true }`.
    *
    * Each `eventConditions[].operator` is one of `eq`, `neq`, `gt`, `lt`, `in`,
    * `contains`, `has_any`, `has_all` or `not_empty`. A `value` of the wrong
    * type returns 400. See `docs/lifecycle/README.md`.
    * @param {{name:string, systemName:string, eventType:string, objectType:string, eventConditions?:Array<{field:string,operator:string,value:unknown}>, action:object}} body
    * @param {string} ks (admin)
-   * @param {{partnerWide?:boolean, emailOnEveryUpdate?:boolean}} [opts] `partnerWide:true` skips the agent-scope check. `emailOnEveryUpdate:true` skips the email-trigger check
+   * @param {{partnerWide?:boolean, emailOnEveryUpdate?:boolean, webhookOnEveryUpdate?:boolean}} [opts] `partnerWide:true` skips the agent-scope check. `emailOnEveryUpdate:true` skips the email-trigger check, and `webhookOnEveryUpdate:true` the webhook one
    */
   async create(body, ks, opts = {}) {
     this._.assertAdmin(ks, 'lifecycle.create');
@@ -215,6 +230,10 @@ export class Lifecycle {
     if (body.objectType === 'thread' && opts.partnerWide !== true) requireAgentScope(body.eventConditions, 'lifecycle.create');
     if (body.eventType === 'analysis_updated' && /** @type {any} */ (body.action).actionType === 'sendInsightEmail' && opts.emailOnEveryUpdate !== true) {
       requireEmailTrigger(body.eventConditions, 'lifecycle.create');
+    }
+    const createType = /** @type {any} */ (body.action).actionType;
+    if (body.eventType === 'analysis_updated' && WEBHOOK_ACTIONS.includes(createType) && opts.webhookOnEveryUpdate !== true) {
+      requireWebhookTrigger(body.eventConditions, createType, 'lifecycle.create');
     }
     /** @type {Record<string,unknown>} */
     const wire = { name: body.name, systemName: body.systemName, eventType: body.eventType, objectType: body.objectType, action: body.action };
@@ -262,15 +281,17 @@ export class Lifecycle {
    * The email-trigger rule from {@link Lifecycle#create} applies when the
    * patch sets a `sendInsightEmail` `action` together with `eventConditions`
    * (and an `eventType` of `analysis_updated`, or none). `{ emailOnEveryUpdate:
-   * true }` skips it.
+   * true }` skips it. The webhook rule applies to a webhook `action` the same
+   * way, and `{ webhookOnEveryUpdate: true }` skips it. Both rules also apply to
+   * a patch that sends `eventConditions` and no `action`: the SDK then reads the
+   * stored rule to learn its action and event type.
    *
-   * Send the full `eventConditions` list, not only the new condition. The SDK
-   * cannot see stored conditions, so a patch that leaves out
-   * `eventConditions` is not checked.
+   * Send the full `eventConditions` list, not only the new condition. A patch
+   * that leaves out `eventConditions` is not checked.
    * @param {string} id
    * @param {{name?:string, systemName?:string, eventType?:string, objectType?:string, status?:string, eventConditions?:Array<object>, action?:object}} patch
    * @param {string} ks (admin)
-   * @param {{partnerWide?:boolean, emailOnEveryUpdate?:boolean}} [opts] `partnerWide:true` skips the agent-scope check. `emailOnEveryUpdate:true` skips the email-trigger check
+   * @param {{partnerWide?:boolean, emailOnEveryUpdate?:boolean, webhookOnEveryUpdate?:boolean}} [opts] `partnerWide:true` skips the agent-scope check. `emailOnEveryUpdate:true` skips the email-trigger check, and `webhookOnEveryUpdate:true` the webhook one
    */
   async update(id, patch, ks, opts = {}) {
     this._.assertAdmin(ks, 'lifecycle.update');
@@ -289,10 +310,44 @@ export class Lifecycle {
       && (patch.eventType === undefined || patch.eventType === 'analysis_updated') && opts.emailOnEveryUpdate !== true) {
       requireEmailTrigger(patch.eventConditions, 'lifecycle.update');
     }
+    const patchType = /** @type {any} */ (patch.action)?.actionType;
+    if (patch.eventConditions !== undefined && WEBHOOK_ACTIONS.includes(patchType)
+      && (patch.eventType === undefined || patch.eventType === 'analysis_updated') && opts.webhookOnEveryUpdate !== true) {
+      try {
+        requireWebhookTrigger(patch.eventConditions, patchType, 'lifecycle.update');
+      } catch (err) {
+        // A patch with no `eventType` can be for a rule on another event, where the guard does not apply.
+        if (patch.eventType !== undefined || /** @type {any} */ (await this.get(id, ks))?.eventType === 'analysis_updated') throw err;
+      }
+    }
+    if (patch.eventConditions !== undefined && patch.action === undefined && (patch.objectType ?? 'thread') === 'thread'
+      && (patch.eventType === undefined || patch.eventType === 'analysis_updated')) {
+      await this._requireStoredTrigger(id, patch, ks, opts);
+    }
     /** @type {Record<string,unknown>} */
     const wire = { id };
     for (const f of fields) if (patch[f] !== undefined) wire[f] = patch[f];
     return (await this._.agentic('lifecycle/update', wire, ks, { idempotencyKey: uuidv4() })).data;
+  }
+
+  /**
+   * The trigger checks for a patch that changes conditions and keeps the stored
+   * action. Reads the rule only when the new conditions name no insight key.
+   * @param {string} id @param {{eventType?:string, eventConditions?:Array<object>}} patch
+   * @param {string} ks @param {{emailOnEveryUpdate?:boolean, webhookOnEveryUpdate?:boolean}} opts
+   * @private
+   */
+  async _requireStoredTrigger(id, patch, ks, opts) {
+    try {
+      requireEmailTrigger(patch.eventConditions, 'lifecycle.update');
+      return;
+    } catch {
+      const stored = /** @type {any} */ (await this.get(id, ks));
+      if ((patch.eventType ?? stored?.eventType) !== 'analysis_updated') return;
+      const type = stored?.action?.actionType;
+      if (type === 'sendInsightEmail' && opts.emailOnEveryUpdate !== true) requireEmailTrigger(patch.eventConditions, 'lifecycle.update');
+      if (WEBHOOK_ACTIONS.includes(type) && opts.webhookOnEveryUpdate !== true) requireWebhookTrigger(patch.eventConditions, type, 'lifecycle.update');
+    }
   }
 
   /**

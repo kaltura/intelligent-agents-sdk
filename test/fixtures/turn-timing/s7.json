@@ -1,0 +1,106 @@
+{
+ "scenario": "S7",
+ "name": "the same question asked twice",
+ "capturedFrom": "live-verify-turn-timing.mjs",
+ "steps": [
+  {
+   "t": 1834,
+   "in": "generatingSpeech",
+   "speechId": "0HjV-approved-permissions"
+  },
+  {
+   "t": 2008,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2025,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2279,
+   "in": "stvFinishedGenerating",
+   "speechId": "0HjV-approved-permissions"
+  },
+  {
+   "t": 4346,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 13816,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 15043,
+   "in": "agent_start_speech",
+   "speechId": "Yfts-transcript-What can you help me with?",
+   "isNewTurn": false
+  },
+  {
+   "t": 15644,
+   "in": "generatingSpeech",
+   "speechId": "Yfts-transcript-What can you help me with?"
+  },
+  {
+   "t": 15810,
+   "in": "generatingSpeech",
+   "speechId": "Yfts-transcript-What can you help me with?"
+  },
+  {
+   "t": 16011,
+   "in": "agentTurnToTalk",
+   "userTranscription": "What can you help me with?"
+  },
+  {
+   "t": 16030,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 17935,
+   "in": "stvFinishedGenerating",
+   "speechId": "Yfts-transcript-What can you help me with?"
+  },
+  {
+   "t": 30998,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 45042,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 46255,
+   "in": "agent_start_speech",
+   "speechId": "ATTo-transcript-What can you help me with?",
+   "isNewTurn": false
+  },
+  {
+   "t": 46719,
+   "in": "generatingSpeech",
+   "speechId": "ATTo-transcript-What can you help me with?"
+  },
+  {
+   "t": 46902,
+   "in": "generatingSpeech",
+   "speechId": "ATTo-transcript-What can you help me with?"
+  },
+  {
+   "t": 46929,
+   "in": "agentTurnToTalk",
+   "userTranscription": "What can you help me with?"
+  },
+  {
+   "t": 46943,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 48998,
+   "in": "stvFinishedGenerating",
+   "speechId": "ATTo-transcript-What can you help me with?"
+  },
+  {
+   "t": 62793,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

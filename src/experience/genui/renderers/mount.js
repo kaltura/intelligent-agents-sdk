@@ -18,7 +18,7 @@
  * INTERACTIVITY: pass `opts.onAction(action, payload)` to receive user intent the
  * widget can't fulfil itself — the host wires these to the session:
  *   - 'followup'  {question}                  → e.g. session.speak(question)
- *   - 'play'      {entryId?, url?, embedUrl?, startTime?, endTime?}
+ *   - 'play'      {entryId?, url?, embedUrl?, startTime?, endTime?, startPage?, endPage?, assetId?}
  *                                              → a video-gallery clip or a content-gallery video slide was clicked (times in seconds, or `null`)
  *   - 'open'      {url}                       → a link/source/content card was activated
  *   - 'submit'    {values, formId}            → a structured-data form was submitted. Send the values with speak() or updateRequestVars(); submitStructuredDataForm(values) sends the values to the server (the agent does not see them) and does not send formId.
@@ -198,7 +198,7 @@ const BUILDERS = {
       const card = el('li', 'kgenui__card');
       card.appendChild(playButton(v, stage, onAction));
       if (v && v.title) card.appendChild(el('span', 'kgenui__title', safeText(v.title, 500)));
-      const range = fmtRange(v && v.startTime, v && v.endTime);
+      const range = clipRange(v);
       if (range) card.appendChild(el('span', 'kgenui__meta', range));
       if (v && v.duration) card.appendChild(el('span', 'kgenui__meta', safeText(v.duration, 40)));
       return card;
@@ -236,8 +236,12 @@ const BUILDERS = {
     if (data.secondaryTitle) root.appendChild(el('p', 'kgenui__text', safeText(data.secondaryTitle, 300)));
     const form = el('form', 'kgenui__form');
     const values = {};
+    const numberInputs = [];
+    let section = '';
     for (const f of asArray(data.fields)) {
       if (!f || !f.key) continue;
+      if (f.section && f.section !== section) form.appendChild(el('h4', 'kgenui__section', safeText(f.section, 300)));
+      section = f.section || section;
       const id = 'kgenui-f-' + cssToken(String(f.key));
       const wrap = el('div', 'kgenui__field');
       const lbl = el('label', 'kgenui__label', safeText(f.label || f.key, 300));
@@ -247,8 +251,11 @@ const BUILDERS = {
       input.name = safeText(f.key, 200);
       input.type = htmlInputType(f.type);
       const im = inputMode(f.type); if (im) input.inputMode = im;
-      if (f.type === 'bool') { input.checked = f.knownValue === 'true' || f.knownValue === true; }
+      if (f.type === 'number' || f.type === 'float') input.step = 'any';   // the browser default allows whole numbers only
+      const checkbox = f.type === 'bool' || f.type === 'checkbox';
+      if (checkbox) { input.checked = f.knownValue === 'true' || f.knownValue === true; }
       else if (f.knownValue) input.value = safeText(f.knownValue, 1000);
+      if (f.placeholder) input.placeholder = safeText(f.placeholder, 300);
       if (f.required) input.setAttribute('aria-required', 'true');
       wrap.append(lbl, input);
       if (f.description) {
@@ -257,14 +264,27 @@ const BUILDERS = {
         input.setAttribute('aria-describedby', help.id);
         wrap.appendChild(help);
       }
-      input.addEventListener('input', () => { values[input.name] = f.type === 'bool' ? input.checked : input.value; });
-      values[input.name] = f.type === 'bool' ? input.checked : input.value;
+      if (f.type === 'number') numberInputs.push(input);
+      // An empty number or date is left out. A filled number is sent as a number.
+      const read = () => {
+        if (checkbox) { values[input.name] = input.checked; return; }
+        if ((f.type === 'number' || f.type === 'date') && !input.value) { delete values[input.name]; return; }
+        values[input.name] = f.type === 'number' ? Number(input.value) : input.value;
+      };
+      input.addEventListener('input', read);
+      read();
       form.appendChild(wrap);
     }
     const submit = el('button', 'kgenui__submit', 'Submit');
     submit.type = 'submit';
     form.appendChild(submit);
-    form.addEventListener('submit', (e) => { if (e && e.preventDefault) e.preventDefault(); onAction('submit', { values: { ...values }, formId: data.formId ?? null }); });
+    form.addEventListener('submit', (e) => {
+      if (e && e.preventDefault) e.preventDefault();
+      // Text in a number field stops the submit. A browser reports that as `badInput` with an empty value.
+      const wrong = numberInputs.find((i) => i.validity?.badInput || (i.value && !Number.isFinite(Number(i.value))));
+      if (wrong) { wrong.focus?.(); form.reportValidity?.(); return; }
+      onAction('submit', { values: { ...values }, formId: data.formId ?? null });
+    });
     root.appendChild(form);
   },
 
@@ -429,13 +449,19 @@ function fmtRange(start, end) {
   if (typeof start !== 'number' || !Number.isFinite(start)) return '';
   return typeof end === 'number' && Number.isFinite(end) ? `${fmtTime(start)}-${fmtTime(end)}` : fmtTime(start);
 }
+/** The label of a clip: its pages (which count from 0) for a document, else its time range. */
+function clipRange(v) {
+  if (!v || !Number.isFinite(v.startPage)) return fmtRange(v && v.startTime, v && v.endTime);
+  const first = v.startPage + 1;
+  return v.endPage > v.startPage ? `pages ${first}-${v.endPage + 1}` : `page ${first}`;
+}
 /**
  * The play button of a clip: a focusable `<button>` around the thumbnail (or a glyph).
  * Click mounts the clip's Kaltura player in `stage` when it has an embed URL, and always fires `onAction('play', ...)`.
  */
 function playButton(v, stage, onAction) {
   const img = safeImg(v && v.thumbnailUrl, safeText((v && v.alt) || (v && v.title), 300));
-  const range = fmtRange(v && v.startTime, v && v.endTime);
+  const range = clipRange(v);
   const btn = el('button', 'kgenui__play');
   btn.type = 'button';
   btn.setAttribute('aria-label', 'Play: ' + safeText((v && v.title) || (v && v.entryId), 300) + (range ? ', ' + range : ''));
@@ -448,6 +474,7 @@ function playButton(v, stage, onAction) {
     onAction('play', {
       entryId: v && v.entryId, url: v && v.url, embedUrl: v && v.embedUrl,
       startTime: v && v.startTime, endTime: v && v.endTime,
+      ...(Number.isFinite(v && v.startPage) ? { startPage: v.startPage, endPage: v.endPage, assetId: v.assetId } : {}),
     });
   });
   return btn;
@@ -506,8 +533,9 @@ function htmlInputType(t) {
   switch (String(t || '').toLowerCase()) {
     case 'email': return 'email';
     case 'phone': return 'tel';
-    case 'int': case 'float': return 'number';
-    case 'bool': return 'checkbox';
+    case 'int': case 'float': case 'number': return 'number';
+    case 'bool': case 'checkbox': return 'checkbox';
+    case 'date': return 'date';
     default: return 'text';
   }
 }
@@ -517,7 +545,7 @@ function inputMode(t) {
     case 'email': return 'email';
     case 'phone': return 'tel';
     case 'int': return 'numeric';
-    case 'float': return 'decimal';
+    case 'float': case 'number': return 'decimal';
     default: return '';
   }
 }

@@ -108,6 +108,14 @@ test('diagnostics(): holds no speech, tool arguments or token, and counts a turn
   }
 });
 
+test('diagnostics(): a turnStart record shows both the SDK value and the server value of isNewTurn', async () => {
+  const { session, socket } = await connected();
+  socket.server('agent_start_speech', { turnId: 'T1', speechId: 'abcd-transcript-hello', isNewTurn: false });
+  const d = await session.diagnostics();
+  const rec = d.events.find((e) => e.event === 'turnStart');
+  assert.deepEqual([rec.data.isNewTurn, rec.data.serverIsNewTurn], [true, false]);
+});
+
 test('formatDiagnostics(): a summary, the warning counts and one line per event', async () => {
   const { session } = await connected();
   const out = formatDiagnostics(await session.diagnostics());

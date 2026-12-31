@@ -61,7 +61,8 @@ test('doctor merges lifecycle findings, intellect findings and orphans', async (
   assert.equal('intellects' in report.checked, false, 'one intellect count only');
   assert.equal(report.checked.rules, 2);
   assert.deepEqual(report.skipped, []);
-  assert.deepEqual(report.summary, { error: 2, warn: 0, info: 2 });
+  assert.deepEqual(by('avatar_count_not_one').map((f) => f.agentId).sort(), ['a1', 'a2', 'a3', 'a4'], 'no agent here has an avatar');
+  assert.deepEqual(report.summary, { error: 2, warn: 4, info: 2 });
   for (const c of ff.calls) assert.match(c.url, /\/(list|get)$/, 'read-only');
 });
 
@@ -80,7 +81,7 @@ test('doctor: the lifecycle audit never adds its own intellect count to checked'
 test('doctor({agentIds}) limits to those agents and skips orphan checks', async () => {
   const { mgmt } = harness();
   const report = await mgmt.doctor(ADMIN_KS, { agentIds: ['a3'] });
-  assert.deepEqual(report.findings.map((f) => f.code), ['intellect_not_found']);
+  assert.deepEqual(report.findings.map((f) => f.code), ['intellect_not_found', 'avatar_count_not_one']);
   assert.equal(report.checked.agentIntellects, 0, 'the only intellect is missing');
 });
 
@@ -282,8 +283,8 @@ test('doctor: an undefined threshold keeps the default', async () => {
   ]);
   const mgmt = new Management({ partnerId: '123', fetch: ff });
   const codes = async (/** @type {any} */ thresholds) => (await rpt(mgmt, { thresholds })).findings.map((f) => f.code);
-  assert.deepEqual(await codes({ minConversationSeconds: undefined }), ['max_conversation_short']);
-  assert.deepEqual(await codes({ minConversationSeconds: 10 }), []);
+  assert.deepEqual(await codes({ minConversationSeconds: undefined }), ['avatar_count_not_one', 'max_conversation_short']);
+  assert.deepEqual(await codes({ minConversationSeconds: 10 }), ['avatar_count_not_one']);
 });
 
 test('doctor: findings that differ only by message keep a stable order', async () => {

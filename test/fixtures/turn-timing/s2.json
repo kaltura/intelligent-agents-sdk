@@ -1,0 +1,106 @@
+{
+ "scenario": "S2",
+ "name": "spoken turns after a kickoff reply",
+ "capturedFrom": "live-verify-turn-timing.mjs",
+ "steps": [
+  {
+   "t": 1914,
+   "in": "generatingSpeech",
+   "speechId": "hNGA-approved-permissions"
+  },
+  {
+   "t": 2067,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2069,
+   "in": "stvFinishedGenerating",
+   "speechId": "hNGA-approved-permissions"
+  },
+  {
+   "t": 2081,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2243,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 2385,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 2389,
+   "in": "agent_start_speech",
+   "speechId": "VrCF-transcript-Say hello in one short sentence.",
+   "isNewTurn": false
+  },
+  {
+   "t": 2892,
+   "in": "generatingSpeech",
+   "speechId": "VrCF-transcript-Say hello in one short sentence."
+  },
+  {
+   "t": 2935,
+   "in": "generatingSpeech",
+   "speechId": "VrCF-transcript-Say hello in one short sentence."
+  },
+  {
+   "t": 3111,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Say hello in one short sentence."
+  },
+  {
+   "t": 3125,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 3966,
+   "in": "stvFinishedGenerating",
+   "speechId": "VrCF-transcript-Say hello in one short sentence."
+  },
+  {
+   "t": 9852,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 13838,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 15065,
+   "in": "agent_start_speech",
+   "speechId": "136D-transcript-What can you help me with?",
+   "isNewTurn": true
+  },
+  {
+   "t": 15630,
+   "in": "generatingSpeech",
+   "speechId": "136D-transcript-What can you help me with?"
+  },
+  {
+   "t": 15728,
+   "in": "generatingSpeech",
+   "speechId": "136D-transcript-What can you help me with?"
+  },
+  {
+   "t": 15837,
+   "in": "agentTurnToTalk",
+   "userTranscription": "What can you help me with?"
+  },
+  {
+   "t": 15852,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 17353,
+   "in": "stvFinishedGenerating",
+   "speechId": "136D-transcript-What can you help me with?"
+  },
+  {
+   "t": 27457,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

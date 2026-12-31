@@ -3,14 +3,14 @@
  * writing it in a module next to this file and listing it in `CHECKS`.
  */
 import {
-  asrLanguage, avatarCapability, avatarReferences, avatarShared, intellectReference, maxConversation,
+  asrLanguage, avatarCapability, avatarCount, avatarReferences, avatarShared, intellectReference, maxConversation,
   openingPhraseDuplicate, openingPhraseLanguage, voiceLanguageDefault, voiceReplyLanguage,
 } from './agent.js';
 import {
   apiToolUrlArgUnsafe, clientToolFireAndForget, clientToolWaitBlocks, conditionUnquotedName, latencyOutputTokens, latencyPreloadedSkills,
   latencyPromptSize, latencyThinking, openingPhraseMayRenderEmpty, threadStartToolBlocks, toolSurfaceLarge,
 } from './intellect.js';
-import { respellingStyle, respellingTableSharedProviders, silentOpeningVoice, spokenDigitsCrossLanguage, spokenOutputUndeclared } from './speech.js';
+import { respellingStyle, respellingTableSharedProviders, silentOpeningPhrase, spokenDigitsCrossLanguage, spokenOutputUndeclared } from './speech.js';
 
 /** @typedef {import('../model.js').DoctorCheck} DoctorCheck */
 /** @typedef {import('../model.js').AgentView} AgentView */
@@ -25,10 +25,10 @@ import { respellingStyle, respellingTableSharedProviders, silentOpeningVoice, sp
  */
 export const CHECKS = Object.freeze([
   intellectReference, avatarReferences, asrLanguage, voiceLanguageDefault, voiceReplyLanguage,
-  openingPhraseDuplicate, openingPhraseLanguage, maxConversation, avatarCapability, avatarShared,
+  openingPhraseDuplicate, openingPhraseLanguage, maxConversation, avatarCapability, avatarCount, avatarShared,
   latencyThinking, latencyOutputTokens, latencyPreloadedSkills, latencyPromptSize, threadStartToolBlocks, toolSurfaceLarge,
   clientToolWaitBlocks, clientToolFireAndForget, conditionUnquotedName, openingPhraseMayRenderEmpty,
-  spokenOutputUndeclared, respellingStyle, spokenDigitsCrossLanguage, respellingTableSharedProviders, silentOpeningVoice,
+  spokenOutputUndeclared, respellingStyle, spokenDigitsCrossLanguage, respellingTableSharedProviders, silentOpeningPhrase,
   apiToolUrlArgUnsafe,
 ]);
 

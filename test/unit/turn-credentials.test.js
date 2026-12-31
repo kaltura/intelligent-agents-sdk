@@ -153,9 +153,11 @@ for (const [name, username] of [
 const builtin = turnServers('-');
 const server = { urls: STD('relay.example'), username: 'srv-user', credential: 'srv-cred' };
 const without = (urls, drop) => urls.filter((u) => u !== drop);
-// Shared UDP addresses go to one entry each: the server entry keeps UDP 443, the default entry keeps UDP 80.
+// Next to the configured entry the server entry keeps UDP 443, TCP 80 and TLS 443. On the same host
+// the configured entry keeps the URL left over (UDP 80); on another host it keeps TLS 443.
 const serverSplit = (e, h = 'relay.example') => ({ ...e, urls: without(e.urls, `turn:${h}:80?transport=udp`) });
-const fallbackSplit = (e, h = 'relay.example') => ({ ...e, urls: without(e.urls, `turn:${h}:443?transport=udp`) });
+const fallbackSplit = (e, h = 'relay.example') => ({ ...e, urls: [`turn:${h}:80?transport=udp`] });
+const fallbackTls = (e, h) => ({ ...e, urls: [`turns:${h}:443?transport=tcp`] });
 
 test('iceServersFor: no server entry → the configured entry alone (as before)', () => {
   assert.deepEqual(iceServersFor({ turnServerUrl: 'relay.example' }), [turnServers('relay.example')]);
@@ -166,7 +168,7 @@ test('iceServersFor: server entry first, the default entry after it', () => {
   assert.equal(list.length, 2);
   assert.deepEqual(list[0], serverSplit(server));
   assert.deepEqual(list[1], fallbackSplit(turnServers('relay.example')));
-  assert.ok(list.flatMap((s) => s.urls).length <= 12);
+  assert.equal(list.flatMap((s) => s.urls).length, 4);
 });
 
 test('iceServersFor: a server entry with no host uses turnServerUrl', () => {
@@ -204,23 +206,38 @@ test('iceServersFor: caller creds for the server host follow the server entry (H
 
 test('iceServersFor: turnCredentials copied from the default pair count as the default (H1)', () => {
   const copied = { username: builtin.username, credential: builtin.credential };
-  assert.deepEqual(iceServersFor({ server, turnServerUrl: 'other.example', turnCredentials: copied }), [server, turnServers('other.example')]);
+  assert.deepEqual(iceServersFor({ server, turnServerUrl: 'other.example', turnCredentials: copied }), [serverSplit(server), fallbackTls(turnServers('other.example'), 'other.example')]);
 });
 
-test('iceServersFor: entries on different hosts keep all their URLs', () => {
-  assert.deepEqual(iceServersFor({ server, turnServerUrl: 'other.example' }), [server, turnServers('other.example')]);
+test('iceServersFor: on different hosts the server entry keeps three transports and the configured entry TLS', () => {
+  assert.deepEqual(iceServersFor({ server, turnServerUrl: 'other.example' }), [serverSplit(server), fallbackTls(turnServers('other.example'), 'other.example')]);
 });
 
 test('iceServersFor: one shared UDP address stays with the server entry only', () => {
   const s = { ...creds, urls: ['turn:relay.example:443?transport=udp', 'turn:b.example:3478'] };
   const [first, second] = iceServersFor({ server: s, turnServerUrl: 'relay.example' });
   assert.deepEqual(first, s);
-  assert.deepEqual(second.urls, without(STD('relay.example'), 'turn:relay.example:443?transport=udp'));
+  assert.deepEqual(second.urls, ['turn:relay.example:80?transport=udp', 'turns:relay.example:443?transport=tcp']);
 });
 
-test('iceServersFor: TCP and TLS URLs stay in both entries', () => {
-  const [first, second] = iceServersFor({ server, turnServerUrl: 'relay.example' });
-  for (const u of STD('relay.example').slice(2)) assert.ok(first.urls.includes(u) && second.urls.includes(u), u);
+test('iceServersFor: at most 4 URLs in total, none twice, and the server entry covers UDP, TCP and TLS', () => {
+  const eight = [...STD('relay.example'), ...STD('second.example')];
+  const own = { username: 'own', credential: 'own-c' };
+  for (const urls of [server.urls, eight, [...eight].reverse(), ['turn:relay.example:3478?transport=udp'], []]) {
+    for (const turnServerUrl of ['', 'relay.example', 'other.example']) {
+      for (const extra of [{}, { turnCredentials: own }, { fallbackRefused: true }]) {
+        const list = iceServersFor({ server: { ...creds, urls }, turnServerUrl, ...extra });
+        const all = list.flatMap((e) => e.urls);
+        assert.ok(all.length <= 4, `${all.length} URLs for ${urls.length} server URLs, ${turnServerUrl}`);
+        assert.equal(new Set(all).size, all.length);
+        assert.ok(list.every((e) => e.urls.length));
+        const mine = list.find((e) => e.username === creds.username);
+        if (mine && urls.length >= 4) {
+          for (const re of [/^turn:.*transport=udp$/, /^turn:.*transport=tcp$/, /^turns:/]) assert.ok(mine.urls.some((u) => re.test(u)), String(re));
+        }
+      }
+    }
+  }
 });
 
 test('iceServersFor: shared UDP match ignores host case and treats no transport as udp', () => {
@@ -230,9 +247,10 @@ test('iceServersFor: shared UDP match ignores host case and treats no transport 
   assert.deepEqual(second.urls, without(STD('relay.example'), 'turn:relay.example:80?transport=udp'));
 });
 
-test('iceServersFor: no port means 3478, which the default entry does not list', () => {
+test('iceServersFor: no port means 3478, which the default entry does not list, so it fills 3 slots', () => {
   const s = { ...creds, urls: ['turn:relay.example'] };
-  assert.deepEqual(iceServersFor({ server: s, turnServerUrl: 'relay.example' }), [s, turnServers('relay.example')]);
+  const configured = turnServers('relay.example');
+  assert.deepEqual(iceServersFor({ server: s, turnServerUrl: 'relay.example' }), [s, { ...configured, urls: configured.urls.slice(1) }]);
 });
 
 test('iceServersFor: no UDP address is listed by both entries', () => {
@@ -259,7 +277,12 @@ test('iceServersFor: nothing configured and nothing sent → empty', () => {
   assert.deepEqual(iceServersFor(), []);
 });
 
-test('iceServersFor: fallbackRefused → the server entry alone, with all its URLs', () => {
+test('iceServersFor: a server entry alone is cut to 4 URLs, one per transport first', () => {
+  const urls = ['turn:a.example:3478?transport=udp', 'turn:b.example:3478?transport=udp', 'turn:c.example:3478?transport=udp', 'turn:d.example:3478?transport=udp', 'turn:e.example:3478?transport=udp', 'turn:a.example:3478?transport=tcp', 'turns:a.example:5349?transport=tcp'];
+  assert.deepEqual(iceServersFor({ server: { ...creds, urls } }), [{ ...creds, urls: [urls[0], urls[1], urls[5], urls[6]] }]);
+});
+
+test('iceServersFor: fallbackRefused → the server entry alone, with 4 URLs', () => {
   assert.deepEqual(iceServersFor({ server, turnServerUrl: 'relay.example', fallbackRefused: true }), [server]);
   assert.deepEqual(iceServersFor({ turnServerUrl: 'relay.example', fallbackRefused: true }), [turnServers('relay.example')], 'no server entry: the configured one stays');
 });
@@ -323,7 +346,7 @@ test('withoutTurnQuery strips query strings and drops the duplicates it leaves',
 test('withoutTurnQuery keeps the UDP split: no TCP URL turns into a shared UDP one', () => {
   const [a, b] = withoutTurnQuery(iceServersFor({ server, turnServerUrl: 'relay.example' }));
   assert.deepEqual(a.urls, ['turn:relay.example:443', 'turns:relay.example:443']);
-  assert.deepEqual(b.urls, ['turn:relay.example:80', 'turns:relay.example:443']);
+  assert.deepEqual(b.urls, ['turn:relay.example:80']);
 });
 
 test('withoutTurnQuery drops an entry left with no URL', () => {

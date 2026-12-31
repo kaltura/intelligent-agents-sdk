@@ -1,0 +1,133 @@
+{
+ "scenario": "C",
+ "name": "spoken \"Next slide.\" twice",
+ "capturedFrom": "live-verify-turn-state.mjs",
+ "tools": {
+  "next": "next_slide_2pio",
+  "goto": "goto_slide_2pio",
+  "nav": "go_to_2pio"
+ },
+ "steps": [
+  {
+   "t": 1848,
+   "in": "generatingSpeech",
+   "speechId": "JDxt-approved-permissions"
+  },
+  {
+   "t": 2043,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2058,
+   "in": "stvFinishedGenerating",
+   "speechId": "JDxt-approved-permissions"
+  },
+  {
+   "t": 2059,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2779,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 13755,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 14886,
+   "in": "agent_start_speech",
+   "speechId": "dT0x-transcript-Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 15408,
+   "in": "agent_raw_text",
+   "speechId": "dT0x-transcript-Next slide.",
+   "tool": "next_slide_2pio {}"
+  },
+  {
+   "t": 16042,
+   "in": "generatingSpeech",
+   "speechId": "dT0x-transcript-Next slide."
+  },
+  {
+   "t": 16042,
+   "in": "generatingSpeech",
+   "speechId": "dT0x-transcript-Next slide."
+  },
+  {
+   "t": 16212,
+   "in": "agent_end_turn",
+   "speechId": "dT0x-transcript-Next slide."
+  },
+  {
+   "t": 16241,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Next slide."
+  },
+  {
+   "t": 16257,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 16574,
+   "in": "stvFinishedGenerating",
+   "speechId": "dT0x-transcript-Next slide."
+  },
+  {
+   "t": 18580,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 44847,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 45835,
+   "in": "agent_start_speech",
+   "speechId": "F51a-transcript-Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 46358,
+   "in": "agent_raw_text",
+   "speechId": "F51a-transcript-Next slide.",
+   "tool": "next_slide_2pio {}"
+  },
+  {
+   "t": 46919,
+   "in": "generatingSpeech",
+   "speechId": "F51a-transcript-Next slide."
+  },
+  {
+   "t": 46919,
+   "in": "generatingSpeech",
+   "speechId": "F51a-transcript-Next slide."
+  },
+  {
+   "t": 47094,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Next slide."
+  },
+  {
+   "t": 47110,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 47128,
+   "in": "agent_end_turn",
+   "speechId": "F51a-transcript-Next slide."
+  },
+  {
+   "t": 47398,
+   "in": "stvFinishedGenerating",
+   "speechId": "F51a-transcript-Next slide."
+  },
+  {
+   "t": 49439,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

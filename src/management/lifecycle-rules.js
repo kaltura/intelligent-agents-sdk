@@ -4,6 +4,9 @@
  * definitions to flag rules that already exist.
  */
 
+/** Action types that call a webhook. */
+export const WEBHOOK_ACTIONS = Object.freeze(['sendWebhook', 'sendConversationWebhook']);
+
 /** @param {unknown} v */
 const isId = (v) => typeof v === 'string' && v.trim().length > 0;
 

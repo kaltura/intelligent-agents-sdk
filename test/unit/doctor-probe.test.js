@@ -40,6 +40,9 @@ test('doctorProbe sends one unstored message and reports timings, reply facts an
   assert.match(r.limits, /no speech recognition/);
   assert.equal(converse(ff).length, 1);
   assert.deepEqual(converse(ff)[0].body, { userMessage: 'Hi there', sse: false, add_message_in_db: false });
+  const mint = new URLSearchParams(String(ff.calls.find((c) => c.url.includes('/service/session/action/start')).body));
+  assert.equal(mint.get('type'), '2', 'only an admin-session token can skip storing the turn');
+  assert.equal(mint.get('userId'), 'sdk-doctor-probe');
 });
 
 test('doctorProbe: matching rules stop the run, and are listed', async () => {

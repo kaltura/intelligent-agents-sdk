@@ -1,0 +1,73 @@
+{
+ "scenario": "S3",
+ "name": "typed turns",
+ "capturedFrom": "live-verify-turn-timing.mjs",
+ "steps": [
+  {
+   "t": 1853,
+   "in": "generatingSpeech",
+   "speechId": "EJE9-approved-permissions"
+  },
+  {
+   "t": 2032,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2049,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2274,
+   "in": "stvFinishedGenerating",
+   "speechId": "EJE9-approved-permissions"
+  },
+  {
+   "t": 4288,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 4862,
+   "do": "speak",
+   "text": "In one short sentence, what is a webinar?"
+  },
+  {
+   "t": 5006,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 5009,
+   "in": "agent_start_speech",
+   "speechId": "cnVs-transcript-In one short sentence, what is a webinar?",
+   "isNewTurn": false
+  },
+  {
+   "t": 5681,
+   "in": "generatingSpeech",
+   "speechId": "cnVs-transcript-In one short sentence, what is a webinar?"
+  },
+  {
+   "t": 5681,
+   "in": "generatingSpeech",
+   "speechId": "cnVs-transcript-In one short sentence, what is a webinar?"
+  },
+  {
+   "t": 5861,
+   "in": "agentTurnToTalk",
+   "userTranscription": "In one short sentence, what is a webinar?"
+  },
+  {
+   "t": 5874,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 7164,
+   "in": "stvFinishedGenerating",
+   "speechId": "cnVs-transcript-In one short sentence, what is a webinar?"
+  },
+  {
+   "t": 15565,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

@@ -618,6 +618,22 @@ test('renderClips: non-array gives []; a clip with no entryId and no url is drop
   assert.deepEqual(Object.keys(out[0]).sort(), ['embedUrl', 'endTime', 'entryId', 'startTime', 'thumbnailUrl', 'url']);
 });
 
+test('renderClips: a page that is not a whole number is left out', () => {
+  const [c] = vg.renderClips([{ entry_id: '1_a', type: 'DOCUMENT', start_page: 1.5, end_page: '3' }], CTX);
+  assert.equal('startPage' in c, false);
+  assert.equal(c.endPage, 3);
+});
+
+test('renderClips: a document clip keeps its pages and asset and has no times', () => {
+  const [c] = vg.renderClips([{ entry_id: '1_a', start_time: 0, end_time: 0, type: 'DOCUMENT', start_page: 5, end_page: 5, asset_id: '1_asset' }], CTX);
+  assert.equal(c.type, 'DOCUMENT');
+  assert.equal(c.startPage, 5);
+  assert.equal(c.endPage, 5);
+  assert.equal(c.assetId, '1_asset');
+  assert.equal(c.startTime, null);
+  assert.equal(c.endTime, null);
+});
+
 test('renderClips: blocks an unsafe url scheme and uses no partnerId guess', () => {
   const [c] = vg.renderClips([{ entry_id: '1_a', video_link: 'javascript:x()', thumbnail: 'data:x' }]);
   assert.equal(c.url, '');
@@ -640,6 +656,14 @@ test('mountWidget video-gallery: untitled clip shows its time range and labels t
     assert.equal(btn.getAttribute('aria-label'), 'Play: 1_aaaaaaaa, 1:24-3:20');
     const meta = findAll(root, (n) => n.className === 'kgenui__meta').map((n) => n.textContent);
     assert.deepEqual(meta, ['1:24-3:20']);
+  } finally { delete globalThis.document; }
+});
+
+test('mountWidget video-gallery: a document clip shows its pages from 1', async () => {
+  try {
+    const { root } = await mountClips([{ entryId: '1_a', title: 'Guide', startTime: null, endTime: null, startPage: 5, endPage: 5 }, { entryId: '1_b', title: 'Spec', startTime: null, endTime: null, startPage: 0, endPage: 2 }], () => {});
+    const meta = findAll(root, (n) => n.className === 'kgenui__meta').map((n) => n.textContent);
+    assert.deepEqual(meta, ['page 6', 'pages 1-3']);
   } finally { delete globalThis.document; }
 });
 
@@ -1711,5 +1735,72 @@ test('mountWidget content-gallery: a video slide with its own image keeps that i
     const root = mountWidget(descriptor, document.createElement('div'), { onAction: () => {} });
     const img = findAll(root, (n) => n.tagName === 'IMG')[0];
     assert.equal(img.src || img.getAttribute('src'), 'https://img.example.com/slide.png');
+  } finally { delete globalThis.document; }
+});
+
+// The arguments of a live `show_user_properties_form` tool call.
+const FORM_ARGS = {
+  form_id: 0, known_values: { company: 'Acme' }, title: 'Demo request', secondary_title: 'So we can prepare',
+  sections: [
+    { title: 'About you', fields: [{ key: 'full_name', label: 'Full name', type: 'text', required: true }, { key: 'company', label: 'Company', type: 'text', placeholder: 'Where you work', known_value: 'Acme' }] },
+    { title: 'Team', fields: [{ key: 'team_size', type: 'number' }, { key: 'visit_date', type: 'date', value: '2027-01-15' }, { key: 'wants_news', type: 'checkbox' }] },
+  ],
+};
+
+test('renderUserPropertiesForm reads sections, values, placeholders and the number, date and checkbox types', async () => {
+  const { renderUserPropertiesForm } = await import('../../src/experience/genui/renderers/user-properties-form.js');
+  const { data } = renderUserPropertiesForm(FORM_ARGS);
+  assert.deepEqual(data.fields.map((f) => [f.key, f.type, f.section, f.knownValue]), [
+    ['full_name', 'text', 'About you', ''], ['company', 'text', 'About you', 'Acme'],
+    ['team_size', 'number', 'Team', ''], ['visit_date', 'date', 'Team', '2027-01-15'], ['wants_news', 'checkbox', 'Team', ''],
+  ]);
+  assert.equal(data.fields[1].placeholder, 'Where you work');
+  assert.equal(data.formId, 0);
+});
+
+test('a mounted form draws section headings and typed inputs, and submits typed values', async () => {
+  const listeners = [];
+  const baseMake = fakeDom().createElement;
+  globalThis.document = { createElement: (t) => { const n = baseMake(t); n.addEventListener = (ev, fn) => listeners.push({ node: n, ev, fn }); return n; } };
+  try {
+    const { renderUserPropertiesForm } = await import('../../src/experience/genui/renderers/user-properties-form.js');
+    const { mountWidget } = await import('../../src/experience/genui/renderers/mount.js');
+    const actions = [];
+    const root = mountWidget(renderUserPropertiesForm(FORM_ARGS), document.createElement('div'), { onAction: (a, p) => actions.push([a, p]) });
+    const headings = findAll(root, (n) => n.tagName === 'H4').map((n) => n.textContent);
+    assert.deepEqual(headings, ['About you', 'Team']);
+    const inputs = Object.fromEntries(findAll(root, (n) => n.tagName === 'INPUT').map((n) => [n.name, n]));
+    assert.deepEqual(Object.values(inputs).map((n) => n.type), ['text', 'text', 'number', 'date', 'checkbox']);
+    assert.equal(inputs.company.placeholder, 'Where you work');
+    const submit = () => { listeners.find((l) => l.ev === 'submit').fn(); return actions.at(-1)[1].values; };
+    assert.equal('team_size' in submit(), false, 'an empty number is left out');
+    const type = (name, value) => { inputs[name].value = value; listeners.find((l) => l.ev === 'input' && l.node === inputs[name]).fn(); };
+    type('team_size', '12');
+    type('visit_date', '');
+    inputs.wants_news.checked = true;
+    listeners.find((l) => l.ev === 'input' && l.node === inputs.wants_news).fn();
+    const values = submit();
+    assert.equal(values.team_size, 12);
+    assert.equal(values.wants_news, true);
+    assert.equal('visit_date' in values, false);
+    assert.equal(values.company, 'Acme');
+    const sent = actions.length;
+    type('team_size', 'abc');
+    listeners.find((l) => l.ev === 'submit').fn();
+    assert.equal(actions.length, sent, 'text in a number field is not submitted');
+    type('team_size', '3');
+    assert.equal(submit().team_size, 3);
+  } finally { delete globalThis.document; }
+});
+
+test('a mounted number field accepts decimals', async () => {
+  globalThis.document = fakeDom();
+  try {
+    const { renderUserPropertiesForm } = await import('../../src/experience/genui/renderers/user-properties-form.js');
+    const { mountWidget } = await import('../../src/experience/genui/renderers/mount.js');
+    const root = mountWidget(renderUserPropertiesForm({ sections: [{ title: 'S', fields: [{ key: 'budget', type: 'number' }, { key: 'note', type: 'text' }] }] }), document.createElement('div'));
+    const [budget, note] = findAll(root, (n) => n.tagName === 'INPUT');
+    assert.equal(budget.step, 'any');
+    assert.equal(note.step, undefined);
   } finally { delete globalThis.document; }
 });

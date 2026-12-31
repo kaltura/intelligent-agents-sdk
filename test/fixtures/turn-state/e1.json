@@ -1,0 +1,100 @@
+{
+ "scenario": "E1",
+ "name": "typed \"Next slide.\" twice, 300 ms apart",
+ "capturedFrom": "live-verify-turn-state.mjs",
+ "tools": {
+  "next": "next_slide_q9cp",
+  "goto": "goto_slide_q9cp",
+  "nav": "go_to_q9cp"
+ },
+ "steps": [
+  {
+   "t": 2093,
+   "in": "generatingSpeech",
+   "speechId": "wWKC-approved-permissions"
+  },
+  {
+   "t": 2302,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2308,
+   "in": "stvFinishedGenerating",
+   "speechId": "wWKC-approved-permissions"
+  },
+  {
+   "t": 2315,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2958,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 3519,
+   "do": "speak",
+   "text": "Next slide."
+  },
+  {
+   "t": 3657,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 3658,
+   "in": "agent_start_speech",
+   "speechId": "UPij-transcript-Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 3821,
+   "do": "speak",
+   "text": "Next slide."
+  },
+  {
+   "t": 3962,
+   "in": "agent_start_speech",
+   "speechId": "avyP-transcript-Next slide. Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 4447,
+   "in": "agent_raw_text",
+   "speechId": "avyP-transcript-Next slide. Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 4908,
+   "in": "generatingSpeech",
+   "speechId": "avyP-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 4908,
+   "in": "generatingSpeech",
+   "speechId": "avyP-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 5055,
+   "in": "agent_end_turn",
+   "speechId": "avyP-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 5074,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Next slide. Next slide."
+  },
+  {
+   "t": 5085,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 5413,
+   "in": "stvFinishedGenerating",
+   "speechId": "avyP-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 7487,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

@@ -202,6 +202,32 @@ test('R-3: POST is retried when the connection never opened, but not on 503', as
   assert.equal(calls, 1, 'POST must not be retried on 503');
 });
 
+test('a certificate chain the machine does not trust is tls_untrusted: named, not retried, never resent', async () => {
+  for (const code of ['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'CERT_UNTRUSTED', 'UNABLE_TO_GET_ISSUER_CERT']) {
+    for (const method of ['GET', 'POST']) {
+      let calls = 0;
+      const refused = async () => { calls++; throw netErr(code); };
+      const http = new Http({ fetch: refused, maxRetries: 3, delayFn: () => Promise.resolve() });
+      const err = await http.request({ method, url: 'https://x/y', ks: 'k', ...(method === 'POST' ? { body: {} } : {}) }).then(() => null, (e) => e);
+      assert.equal(err.code, 'tls_untrusted', `${method} ${code}`);
+      assert.equal(err.retryable, false);
+      assert.equal(calls, 1, 'the same call gets the same answer, so there is no retry');
+      assert.match(err.detail, new RegExp(code));
+      assert.match(err.detail, /TLS inspection/);
+      assert.match(err.detail, /Do not turn certificate checks off/);
+      assert.equal(err.cause.cause.code, code, 'the original error stays on cause');
+    }
+  }
+});
+
+test('other fetch failures keep their old shape', async () => {
+  for (const err of [netErr('ECONNRESET'), netErr('CERT_HAS_EXPIRED'), new TypeError('fetch failed'), Object.assign(new Error('x'), { code: 5 })]) {
+    const http = new Http({ fetch: async () => { throw err; }, maxRetries: 0 });
+    const out = await http.request({ method: 'GET', url: 'https://x/y', ks: 'k' }).then(() => null, (e) => e);
+    assert.notEqual(out.code, 'tls_untrusted');
+  }
+});
+
 test('R-3: POST is NOT retried after a dropped connection, with or without idempotency-key', async () => {
   for (const err of [netErr('UND_ERR_SOCKET'), netErr('ECONNRESET'), new TypeError('fetch failed'), new TypeError('Failed to fetch')]) {
     for (const idempotencyKey of [undefined, 'idem-1']) {

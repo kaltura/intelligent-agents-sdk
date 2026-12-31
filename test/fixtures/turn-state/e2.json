@@ -1,0 +1,106 @@
+{
+ "scenario": "E2",
+ "name": "typed \"Next slide.\" twice, 900 ms apart",
+ "capturedFrom": "live-verify-turn-state.mjs",
+ "tools": {
+  "next": "next_slide_q9cp",
+  "goto": "goto_slide_q9cp",
+  "nav": "go_to_q9cp"
+ },
+ "steps": [
+  {
+   "t": 1837,
+   "in": "generatingSpeech",
+   "speechId": "t5Uv-approved-permissions"
+  },
+  {
+   "t": 2023,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2038,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2051,
+   "in": "stvFinishedGenerating",
+   "speechId": "t5Uv-approved-permissions"
+  },
+  {
+   "t": 2760,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 3371,
+   "do": "speak",
+   "text": "Next slide."
+  },
+  {
+   "t": 3513,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 3513,
+   "in": "agent_start_speech",
+   "speechId": "uqwh-transcript-Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 4116,
+   "in": "agent_raw_text",
+   "speechId": "uqwh-transcript-Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 4274,
+   "do": "speak",
+   "text": "Next slide."
+  },
+  {
+   "t": 4418,
+   "in": "agent_start_speech",
+   "speechId": "Ed99-transcript-Next slide. Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 5104,
+   "in": "agent_raw_text",
+   "speechId": "Ed99-transcript-Next slide. Next slide.",
+   "tool": "next_slide_q9cp {}"
+  },
+  {
+   "t": 5642,
+   "in": "generatingSpeech",
+   "speechId": "Ed99-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 5642,
+   "in": "generatingSpeech",
+   "speechId": "Ed99-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 5787,
+   "in": "agent_end_turn",
+   "speechId": "Ed99-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 5814,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Next slide. Next slide."
+  },
+  {
+   "t": 5826,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 6141,
+   "in": "stvFinishedGenerating",
+   "speechId": "Ed99-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 8228,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

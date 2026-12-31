@@ -8,7 +8,7 @@ What the SDK does on the two peer connections.
 
 A WebRTC peer connection that publishes the mic. SDP and ICE travel **over the Socket.IO socket** (the `asr-webrtc-*` events in [§4a](events-catalog.md#4a-client--server-emit) and [§4c](events-catalog.md#4c-server--client-on-asr-signaling-relayed-over-the-socket)), not over HTTP. There is no separate signaling channel to manage.
 
-**ICE config** (`iceConfig()` in `src/experience/wire.js`):
+**ICE config** (`iceConfig()` in `src/experience/wire.js`), here with no server TURN entry:
 
 ```js
 new RTCPeerConnection({
@@ -28,7 +28,7 @@ new RTCPeerConnection({
 | Source | Meaning |
 |---|---|
 | Server `turn` | Short-lived TURN credentials for this session, sent as `turn` in `onServerConnected` ([§4b](events-catalog.md#4b-server--client-on-handshakesession-phase)). The SDK also reads `turn` from `clientConfiguration`, `joinComplete` and `stvNewSession`. Listed first, so they win when both entries work. |
-| `turnServerUrl` | TURN host from `appInit`. The SDK expands it into the four URLs above and lists it after the server entry. |
+| `turnServerUrl` | TURN host from `appInit`. The SDK expands it into the four URLs above. Next to a server entry it is listed second, with fewer URLs (see below). |
 | `turnCredentials` | Optional `{ username, credential }` for `turnServerUrl`. `appInit` returns none, so the SDK's default TURN credentials apply unless you pass your own. Own credentials for a host the server entry doesn't name are used alone, and the server entry is not sent there. The SDK reads this object once, when the session is created. Changing it later has no effect. |
 
 - The STV downlink uses `iceTransportPolicy: "relay"`, except on Firefox (`isFirefox` option), where it is `"all"`.
@@ -37,13 +37,15 @@ new RTCPeerConnection({
 
 **Server TURN credentials.** No app code is needed. The SDK reads them, checks them and keeps them out of logs, events and errors.
 
+- One peer gets at most 4 TURN URLs in total. Firefox warns at 5 or more.
 - Both entries are gathered in parallel, so a session connects on whichever one the relay accepts, with no added wait.
-- When both entries name the same UDP relay address, each address goes to one entry only (the SDK compares host names, so a server host spelled differently for the same relay, such as an IP or another alias, is not split): the server entry keeps UDP 443, the configured entry keeps UDP 80. Browsers share one socket per UDP relay address, so a refused entry would block the other one's UDP relay and push media to TCP. TCP and TLS URLs stay in both entries.
+- Next to the configured entry, the server entry has up to 3 URLs that cover UDP, TCP and TLS, port 443 first. The configured entry has the rest: UDP 80 on the same host, TLS 443 on another host. An entry that is used alone has up to 4.
+- No URL is in both entries. Browsers share one socket per UDP relay address, so a refused entry would block the other one's UDP relay.
 - Credentials that arrive while the peers already exist are applied to them in place. They take effect at the next ICE restart. A 401 counts against an entry only for the ICE servers the peer is gathering with.
 - When a peer is about to need a new relay allocation (`resume()` after a long pause, a media recovery, `connect()` after `prepare()`) and the credentials expire within a minute, the SDK first opens a fresh socket to get new ones. This needs an expiry known at receipt, more than 120 s ahead, and a server entry that the new peers use. It runs once per credential set.
 - A server `turn` with an empty or missing `url` uses the `turnServerUrl` host, unless you pass `turnCredentials`. Then the SDK ignores the server entry. A later `turn` with no `url` keeps the host from the earlier one.
 - If the browser refuses the server entry, or the relay rejects it (401) on a URL only that entry uses, later peers use the configured entry alone. The logger gets one `[turn]` warning. When no configured entry is left, the warning says so.
-- If the relay rejects the configured entry on a URL only it uses, while the server entry is in the list, later peers use the server entry alone, with all its URLs. Firefox reports the error URL without its transport, so it cannot tell UDP from TCP on a shared port. The SDK acts only on an unambiguous URL.
+- If the relay rejects the configured entry on a URL only it uses, while the server entry is in the list, later peers use the server entry alone, with up to 4 URLs. Firefox reports the error URL without its transport, so it cannot tell UDP from TCP on a shared port. The SDK acts only on an unambiguous URL.
 - If the browser refuses the configured entry (for example a malformed `turnServerUrl`) but accepts the server entry, peers use the server entry alone. The logger gets one `[turn]` warning.
 - With no `turnServerUrl` and no server entry, the logger gets one `[turn]` warning: most networks need a relay for the avatar video.
 
@@ -67,7 +69,9 @@ ICE trickles both ways: → asr-webrtc-ice-candidate, ← asr-ice-candidate
 
 ### 5b. Audio-mode WebRTC (separate from the ASR uplink)
 
-Some agents run in **audio/phone mode**. Their `stvNewSession` reply carries `status: "audio/phone mode - no STV session"` and no `session_id` or `webrtc_url` ([§4b](events-catalog.md#4b-server--client-on-handshakesession-phase)).
+A live session needs an agent with exactly one avatar. Otherwise the server answers `unsupportedClient`.
+
+A `stvNewSession` reply can also report **audio/phone mode**. That reply carries `status: "audio/phone mode - no STV session"` and no `session_id` or `webrtc_url` ([§4b](events-catalog.md#4b-server--client-on-handshakesession-phase)).
 
 `KalturaAvatarSession` handles that reply as follows:
 

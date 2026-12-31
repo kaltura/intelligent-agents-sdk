@@ -53,12 +53,12 @@ import { buildIndexerObjects } from '@kaltura/intelligent-agents/management';
 
 await mgmt.knowledge.addSource(
   id,
-  { type: 'internal', categoryIds: [String(categoryId)], indexers: buildIndexerObjects(['document', 'caption']) },
+  { type: 'internal', language: 'en', categoryIds: [String(categoryId)], indexers: buildIndexerObjects(['document', 'caption']) },
   ks,
 );
 ```
 
-`knowledge.addSource(id, source, ks)` is the step that actually makes the uploaded content retrievable. A knowledge record with no `config.sources[]` entry has nothing to search, even with `knowledge_ids` linked and `use_knowledge_base: "on"`.
+`knowledge.addSource(id, source, ks)` is the step that actually makes the uploaded content retrievable. `language` is required. A knowledge record with no `config.sources[]` entry has nothing to search, even with `knowledge_ids` linked and `use_knowledge_base: "on"`.
 
 `knowledge.removeSource(id, source, ks)` is the inverse, but a source that lists `categoryIds` cannot be removed: the call is refused with `bad_request`. Delete the record instead. Both calls change one entry of `config.sources[]` without disturbing the others, and are idempotent. Call them one at a time for the same record id, because two overlapping calls can lose one of the changes. To change sources, use these two calls. If you call `updateRecord({config}, ks)` directly, send the full `config`.
 

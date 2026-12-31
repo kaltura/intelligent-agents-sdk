@@ -87,8 +87,9 @@ export class DoctorProbe {
   }
 
   /**
-   * Probe one agent. WRITE: it mints a user token and sends one message with
-   * `add_message_in_db: false`, so the message is not stored. Lifecycle rules may still
+   * Probe one agent. WRITE: it mints an admin-session agent token for the user
+   * `sdk-doctor-probe` and sends one message with `add_message_in_db: false`, so
+   * the message is not stored (with a user token it would be). Lifecycle rules may still
    * react to the session, so the probe lists the rules that match the agent first and
    * does not run when there are any, unless `allowSideEffects` is true. An expired or
    * non-admin token rejects the call. A failed request is returned in `error`.
@@ -118,7 +119,8 @@ export class DoctorProbe {
     if (rules.length > 0 && !allowSideEffects) return { ...base, ran: false, timings: null, reply: null, error: null };
     if (configId === null) throw new KalturaError({ type: 'about:blank', title: 'agent has no intellect', code: 'intellect_not_found', detail: `doctorProbe: agent ${agentId} has no intellect id.` });
 
-    const token = await this._d.sessions.createAgentToken({ agentId, configId, userId: PROBE_USER_ID });
+    // Only an admin-session token can run a turn without storing it.
+    const token = await this._d.sessions.createAgentToken({ agentId, configId, userId: PROBE_USER_ID, sessionType: 'admin' });
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
     const t0 = this._now();
@@ -186,7 +188,7 @@ export class DoctorProbe {
 
   /**
    * Answer one waiting client tool. Never throws: a failed answer is returned as `ok: false`.
-   * @param {any} token  The probe's conversation token.
+   * @param {any} token  The probe's agent token.
    * @param {import('../../core/stream.js').ToolCall} call  A call with `toolMetadata`.
    * @param {ClientToolAnswer} handler
    * @param {AbortSignal} signal  The probe's timeout signal. A handler still running when it fires is reported as `handler_timeout`.

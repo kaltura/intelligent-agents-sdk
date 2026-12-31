@@ -508,6 +508,42 @@ test('a tool-only segment does not clear the watchdog (tool spirals still surfac
   assert.ok(stalls.length >= 1, 'a tool segment must not clear the watchdog before real output arrives');
 });
 
+const WAIT_CALL = seg({ type: 'tool', content: 'ask_form {}', tool_metadata: { id: 'inv-w', wait_for_response: true, type: 'client' } }) + '\n';
+
+test('no brainStalled while a client tool waits for the app, and the watch resumes once it is answered', async () => {
+  const fetch = timedFetch([
+    { delayMs: 0, text: WAIT_CALL },
+    { delayMs: 500, text: seg({ type: 'text', content: 'Thanks.' }) + '\n' },
+  ]);
+  const { session } = newSession({ fetch, cfg: { brainStallMs: 100 } });
+  await session.connect();
+  const stalls = [];
+  let answered = false;
+  session.on('brainStalled', () => stalls.push(answered));
+  session.onToolCall('ask_form', async (args, call) => {
+    await new Promise((r) => setTimeout(r, 250));   // the viewer takes a while
+    answered = true;
+    await session.respondToTool(call.toolMetadata.id, { a: 1 });
+  });
+  await session.sendText('hi');
+  assert.ok(stalls.length >= 1, 'a slow reply after the answer is still reported');
+  assert.ok(stalls.every(Boolean), 'nothing was reported while the viewer was answering');
+});
+
+test('respondToTool refuses a non-number for a number field of a form', async () => {
+  const call = seg({ type: 'tool', content: 'show_user_properties_form {"form_id": 0}', tool_metadata: { id: 'inv-f', wait_for_response: true, args: { sections: [{ fields: [{ key: 'team_size', type: 'number' }] }] } } }) + '\n';
+  const fetch = fakeFetch([
+    { match: '/assistant/tool_response', respond: () => ({ body: {} }) },
+    { match: '/assistant/converse', respond: () => ({ body: call }) },
+  ]);
+  const { session } = newSession({ fetch });
+  await session.connect();
+  await session.sendText('form');
+  await assert.rejects(() => session.respondToTool('inv-f', { team_size: 'abc' }), (e) => e.code === 'bad_request' && /team_size/.test(e.detail));
+  assert.equal(fetch.calls.some((c) => c.url.endsWith('/assistant/tool_response')), false);
+  assert.deepEqual(await session.respondToTool('inv-f', { team_size: 7 }), { ok: true });
+});
+
 // ───────────────────────── tool spiral soft-limit signal ─────────────────────────
 // The KalturaAvatarSession peer of these lives in test/e2e/resilience.test.js. Chat mode
 // has no socket to cold-reconnect, so only the soft signal is ported here — see
@@ -620,4 +656,29 @@ test('kickoff: a failed kickoff turn emits warning kickoff_failed and the next s
   assert.equal(typeof warnings[0].detail, 'string');
   assert.equal(errors.length, 1, 'the turn error is still reported through error, like any turn');
   assert.equal(session.state, 'connected');
+});
+
+test('respondToTool: a 404 is final and drops the pending call', async () => {
+  const fetch = fakeFetch([
+    { match: '/assistant/tool_response', respond: () => ({ status: 404, body: {} }) },
+    { match: '/assistant/converse', respond: () => ({ body: TOOL_TURN }) },
+  ]);
+  const { session } = newSession({ fetch });
+  await session.connect();
+  await session.sendText('probe');
+  assert.deepEqual(await session.respondToTool('inv-9', { a: 1 }), { ok: false, reason: 'http_error', status: 404 });
+  assert.deepEqual(await session.respondToTool('inv-9', { a: 1 }), { ok: false, reason: 'unknown_or_stale' });
+});
+
+test('respondToTool(id, null) skips the call: the server receives response null', async () => {
+  const fetch = fakeFetch([
+    { match: '/assistant/tool_response', respond: () => ({ body: {} }) },
+    { match: '/assistant/converse', respond: () => ({ body: TOOL_TURN }) },
+  ]);
+  const { session } = newSession({ fetch });
+  await session.connect();
+  await session.sendText('probe');
+  assert.deepEqual(await session.respondToTool('inv-9', null), { ok: true });
+  assert.strictEqual(fetch.calls.find((c) => c.url.endsWith('/assistant/tool_response')).body.response, null);
+  await assert.rejects(() => session.respondToTool('inv-9', undefined), (e) => e.code === 'bad_request');
 });

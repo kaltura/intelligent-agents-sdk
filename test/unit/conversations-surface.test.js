@@ -52,12 +52,28 @@ test('threads.setAnalysis sends {id, thread_metadata:{analysis:patch}}; rejects 
   assert.deepEqual(res.thread_metadata.analysis, { sentiment: 'positive' });
 });
 
-test('threads.clearAnalysis sends {id, thread_metadata:{}}', async () => {
-  const { mgmt, ff } = harness([
-    { match: 'v1/thread/update', respond: (req) => ({ status: 200, body: { id: req.body.id, thread_metadata: req.body.thread_metadata } }) },
+const analysisThread = (analysis) => harness([
+  { match: 'v1/thread/get', respond: () => ({ status: 200, body: { id: 't1', thread_metadata: analysis === undefined ? null : { analysis } } }) },
+  { match: 'v1/thread/update', respond: (req) => ({ status: 200, body: { id: req.body.id, thread_metadata: req.body.thread_metadata } }) },
+]);
+
+test('threads.clearAnalysis sets every key that holds a value to null', async () => {
+  const { mgmt, ff } = analysisThread({ TOPIC: 'Billing', score: 0, flag: false, nested: { a: 1 }, old: null });
+  const res = await mgmt.threads.clearAnalysis('t1', ADMIN_KS);
+  assert.deepEqual(ff.calls.map((c) => c.body), [
+    { id: 't1' },
+    { id: 't1', thread_metadata: { analysis: { TOPIC: null, score: null, flag: null, nested: null } } },
   ]);
-  await mgmt.threads.clearAnalysis('t1', ADMIN_KS);
-  assert.deepEqual(ff.calls[0].body, { id: 't1', thread_metadata: {} });
+  assert.deepEqual(res.thread_metadata.analysis, { TOPIC: null, score: null, flag: null, nested: null });
+});
+
+test('threads.clearAnalysis writes nothing when no key holds a value', async () => {
+  for (const analysis of [undefined, {}, { old: null }]) {
+    const { mgmt, ff } = analysisThread(analysis);
+    const res = await mgmt.threads.clearAnalysis('t1', ADMIN_KS);
+    assert.equal(res.id, 't1');
+    assert.equal(ff.calls.length, 1, 'the read only');
+  }
 });
 
 test('threads.push sends {id, content} to the legacy genie thread/push route, request_vars/system_message only when given', async () => {

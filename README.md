@@ -111,7 +111,7 @@ jsDelivr serves any file straight from a pushed tag by its real repo path. It ha
 
 ```html
 <script type="module">
-  import { KalturaAvatarSession } from 'https://cdn.jsdelivr.net/gh/kaltura/intelligent-agents-sdk@v1.43.0/src/experience/index.js';
+  import { KalturaAvatarSession } from 'https://cdn.jsdelivr.net/gh/kaltura/intelligent-agents-sdk@v1.44.0/src/experience/index.js';
 </script>
 ```
 
@@ -223,7 +223,7 @@ Conversation or agent token: [which one to use](docs/api/authentication.md#conve
 | `sessions.createWidgetToken({ widgetId })` | Widget session, no secret needed | The widget's agent. Reach: [SECURITY.md § Session type](SECURITY.md#session-type) |
 | `sessions.createAdminToken({ userId })` | Admin session (KS type 2) | Management calls. Server-side only. `userId` is required |
 
-Pass a per-user `userId` to every conversation or agent token. A token without one is a single identity shared by every holder. `sessionType: 'admin'` is the explicit opt-out to KS type 2. With a widget token, anyone who has a `threadId` can continue that thread, so store each `threadId` per user on your server. When users must stay separate, mint `createAgentToken({ agentId, userId })` on your server, call `appInit` with it and send the returned KS to the browser. What each token can reach: [SECURITY.md § Session type](SECURITY.md#session-type).
+Pass a per-user `userId` to every conversation or agent token. A token without one is a single identity shared by every holder. `sessionType: 'admin'` is the explicit opt-out to KS type 2. An anonymous token (widget, or no `userId`) does not keep visitors apart. Do not use it where a conversation holds personal or private data. When users must stay separate, mint `createAgentToken({ agentId, userId })` on your server, call `appInit` with it and send the returned KS to the browser. What each token can reach: [SECURITY.md § Session type](SECURITY.md#session-type).
 
 ---
 
@@ -355,7 +355,7 @@ Non-fatal problems on this path arrive as `warning` events, `{ code, message, ..
 
 | Code | When | What to do |
 |---|---|---|
-| `playback_blocked` | The browser refused `play()` (autoplay policy). Payload has `kind: 'video' \| 'audio'`. | Show a "tap to start" control and call `startPlayback()` from it. |
+| `playback_blocked` | The browser refused `play()` (autoplay policy). Payload has `kind: 'video' \| 'audio'`. | Show a "tap to start" control and call `startPlayback()` from it. Hide it on the element's `playing` event. |
 | `media_no_video` | No video frame arrived, even after one re-subscribe, though the media path is up. `connect()` still resolves and `mediaReady` carries `degraded: true`. A media path that never came up rejects with `ice_failed` instead. | Show the avatar as audio-only, or offer a reconnect. |
 | `prepare_expired` | A `prepare()`d socket was not used within `timeouts.prepareIdle` and was closed. | Nothing. `connect()` starts a new handshake. |
 | `media_attach_failed` | A downlink track could not be routed (no `MediaStream` constructor, bad element). Payload has `kind: 'video' \| 'audio'` and `detail`. | Fall back to the `'track'` event or fix the element. |
@@ -412,7 +412,7 @@ await agent.sendText('Hi!');
 await agent.switchMode('avatar');                // call from a real click: the mic prompt needs a user gesture
 ```
 
-The facade owns the state machine (`idle → connecting → connected ⇄ switching → closed | failed`), the canonical `request_vars` map, and the `onToolCall` registry. All three carry over on every `switchMode()`. Switching is tear-down-and-reconstruct: the old transport disconnects, the new one is constructed seeded with the live `threadId` and full context, and `sendText()` calls during the blip are buffered (up to 8). The facade forwards the events an app needs to render the conversation: `transcript`, `turnStart`, `turnEnd`, `toolCall`, `toolCallResult`, `toolCallInvalid`, `oauthRequired`, `oauthRequiredResult`, `error`, `warning`, `responsePending`, `responseSettled`, `agentActionDenied`, `ended` on both transports, plus `speechChunk`, `avatarStartTalking`, `avatarStopTalking`, `interrupted`, `screenShareChanged` in avatar mode. Listeners on the facade survive every switch. Events that pair with a transport-only method (`disclosure` with `acknowledgeDisclosure()`, `micStarted` with `startMic()`) and the mic/video controls stay on the transport: use the `transport` getter and rewire on each `transportChanged` event. For the full state-transition table and switch UX rules, see [docs/VOICE-INPUT-MODES.md](docs/VOICE-INPUT-MODES.md#switching-between-avatar-and-chat-mid-conversation).
+The facade owns the state machine (`idle → connecting → connected ⇄ switching → closed | failed`), the canonical `request_vars` map, and the `onToolCall` registry. All three carry over on every `switchMode()`. Switching is tear-down-and-reconstruct: the old transport disconnects, the new one is constructed seeded with the live `threadId` and full context, and `sendText()` calls during the blip are buffered (up to 8). The facade forwards the events an app needs to render the conversation: `transcript`, `turnStart`, `turnEnd`, `turnFailed` (avatar mode), `toolCall`, `toolCallResult`, `toolCallInvalid`, `oauthRequired`, `oauthRequiredResult`, `error`, `warning`, `responsePending`, `responseSettled`, `agentActionDenied`, `ended` on both transports, plus `speechChunk`, `avatarStartTalking`, `avatarStopTalking`, `interrupted`, `screenShareChanged` in avatar mode. Listeners on the facade survive every switch. Events that pair with a transport-only method (`disclosure` with `acknowledgeDisclosure()`, `micStarted` with `startMic()`) and the mic/video controls stay on the transport: use the `transport` getter and rewire on each `transportChanged` event. For the full state-transition table and switch UX rules, see [docs/VOICE-INPUT-MODES.md](docs/VOICE-INPUT-MODES.md#switching-between-avatar-and-chat-mid-conversation).
 
 ### `{{var}}` personalization (`request_vars`)
 
@@ -454,7 +454,7 @@ if (session.capabilities.tapToTalk) {
 }
 ```
 
-`speak()`/`interrupt()` throw `invalid_state` while a tap is open, because they would create a duplicate turn. `startTapToTalk()`/`endTapToTalk()` throw `invalid_state` if called out of order. `startTapToTalk()` also uses the same `requireDisclosureAck` disclosure gate as `speak()`. Add silence-based auto-stop and a hard max-duration cap so an abandoned tap (tab closed, navigation away) cannot leave a capture window open. Treat a `disconnect` or `pagehide` while `tapToTalkActive` as an implicit `endTapToTalk()`.
+In tap-to-talk mode call `speak()` and `interrupt()` as usual: the SDK sends them the way this mode needs. Both throw `invalid_state` while a tap is open, because they would create a duplicate turn. `startTapToTalk()`/`endTapToTalk()` throw `invalid_state` if called out of order. `startTapToTalk()` also uses the same `requireDisclosureAck` disclosure gate as `speak()`. Add silence-based auto-stop and a hard max-duration cap so an abandoned tap (tab closed, navigation away) cannot leave a capture window open. Treat a `disconnect` or `pagehide` while `tapToTalkActive` as an implicit `endTapToTalk()`.
 
 Build the control as click-to-toggle, not press-and-hold: it suits longer utterances, and it satisfies WCAG 2.5.2 Pointer Cancellation on its own, since the down-event never fires the action.
 
@@ -462,7 +462,7 @@ Build the control as click-to-toggle, not press-and-hold: it suits longer uttera
 
 Both session classes watch for an agent that goes quiet instead of answering, and for one that loops instead of narrating. Only `KalturaAvatarSession` can recover from a hard loop, since it has a socket to cold-reconnect through. See [ARCHITECTURE-REFERENCE.md](docs/architecture-reference/resilience-and-failure-handling.md#resilience--failure-handling) for the full failure-mode matrix.
 
-- **Agent-stall watchdog** (`brainStallMs`, default on, `KalturaAvatarSession` + `KalturaChatSession`). It emits `brainStalled` (`{afterMs, count}`), repeating for as long as nothing perceivable (spoken/avatar content or a GenUI widget) follows a turn. On the chat transport, a bare `keepalive` segment does not count as perceivable output either.
+- **Agent-stall watchdog** (`brainStallMs`, default on, `KalturaAvatarSession` + `KalturaChatSession`). It emits `brainStalled` (`{afterMs, count}`), repeating for as long as nothing perceivable (spoken/avatar content or a GenUI widget) follows a turn. It stays quiet while a `waitForResponse` call waits for your `respondToTool()`. On the chat transport, a bare `keepalive` segment does not count as perceivable output either.
 - **Dead-air masking** (`responsePending`/`responseSettled`, both transports). `responsePending` (`{}`) fires the moment a turn starts awaiting the agent's first perceivable output (spoken/avatar/GenUI content). It fires again when the server starts a turn itself, so a `kickoff` reply shows "thinking" before the first word. `responseSettled` (`{}`) fires once that output arrives, the turn ends, an interruption occurs, or the session tears down. Use this pair to show and hide a "thinking…" indicator instead of leaving the avatar's face frozen. `examples/browser-experience.html` shows it working.
 - **Tool-call spiral circuit breaker**: a guard against an agent that re-issues the same client command instead of narrating. Soft (`toolSpiralLimit`, default 10, per turn, on both `KalturaAvatarSession` and `KalturaChatSession`): emits `toolSpiralDetected`. This is signal only and does NOT call `interrupt()` (a mid-turn barge-in truncates the turn's own narration with no recovery, see [Tool spirals starve the voice](docs/CLIENT-COMMANDS.md#tool-spirals-starve-the-voice-budget-tools-per-turn)). Hard (`hardToolSpiralLimit`, default `toolSpiralLimit * 3`, session-scoped, immune to turn-boundary resets, `KalturaAvatarSession` only; the chat transport has no socket to reconnect through): emits `toolSpiralRecovering` (`{count, limit, lastTurnText}`) and forces a cold reconnect. It opens a new socket that replays `threadId`, so the conversation continues. Timing warnings (`speech_not_started`, `slow_turn`, `tool_heavy_turn`, `config_language_differs`, `reply_language_differs_from_config`) and the `turnTimings` event: [Turn warnings](docs/architecture-reference/resilience-and-failure-handling.md#turn-warnings).
 - **Spiral recovery auto-resend** (`recoverFromSpiral`, default `true`). A hard-spiral cold reconnect restores connectivity but would otherwise drop the turn that triggered it. With the default on, once the reconnect succeeds the SDK resends that turn's text once. The text is prefixed with the `SPIRAL_RECOVERY_PREFIX` instruction (the headless path uses the same one: `Conversations#send({recoverFromSpiral:true})`, see [Management](#management)) and still passes through your `onBeforeSend` guardrail. The SDK emits `spiralRecovered` (`{text}`, the original un-prefixed text), for example to show "Let me get that for you". Set `recoverFromSpiral: false` to opt out and handle it yourself. `toolSpiralRecovering`'s `lastTurnText` tells you what was abandoned.
@@ -832,7 +832,7 @@ The `Presenter` helper (`./experience/presenter`, its own subpath so apps that d
 
 </details>
 
-The constructor option `oneNavPerTurn: true` guards against the agent firing a second `navigate_to_slide` call within the same spoken turn (same or different target). The second call is suppressed until the next turn.
+The constructor option `oneNavPerTurn: true` guards against the agent firing a second `navigate_to_slide` call within the same spoken turn (same or different target). The second call is suppressed until the next request.
 
 The constructor option `deckOutline: true` adds a full-deck `{slide_num, title}[]` outline to every context payload as a top-level `outline` key. Use it instead of hand-rolling a topic-to-slide mapping into `BASE_DIRECTIVE`, which goes stale after a runtime `appendSlide()` because `BASE_DIRECTIVE` is static. Duplicate titles are disambiguated automatically with the colliding slide's first talking point, or its slide number if it has none. Default `false`: no `outline` key unless requested.
 
@@ -879,7 +879,7 @@ The site build publishes `sections.json` with `buildSectionsManifest(pages)`: on
 | Guarantee | How |
 |---|---|
 | Never blocks the turn | `wait_for_response: false`; the plugin never sends a result. |
-| One navigation per turn | `oncePerTurn` (default on): the first call that resolves to a real page wins, the rest drop until `turnStart`. |
+| One navigation per turn | `oncePerTurn` (default on): the first call that resolves to a real page wins, the rest drop until the next request starts (`turnStart` with `isNewTurn: true`). |
 | Never guesses a page | An unknown path is dropped. A sloppy but recognisable path (`Guides/Pause-Resume`) still resolves. |
 | Never fails on a section | key → id → text → subset → Jaccard → page top. |
 | Safe by construction | Only manifest paths are navigable, every URL passes `safeUrl`, the manifest is size-guarded and `sanitizeJson`-cleaned, elements are found by id only. |
@@ -1110,11 +1110,11 @@ await session.sendText('Look up open tickets for this account.');
 
 `setModelConfiguration` picks the chat model and its limits. Keys and allowed values: [Configure an Intellect](docs/api/build/intellect.md). Pass `null` to return to the defaults. Which models answer depends on your partner's region, so run `converseOnce` once after switching.
 
-`setOpeningPhrase` sets the intellect's `opening_phrase`, the line spoken as the first turn of every avatar join. It is a template (`{{ var }}` and `{% if var %}` syntax). Pass `null` to clear it, or `SILENT_OPENING` for a silent opening so the browser can send the first turn with `kickoff` (ElevenLabs voices only, not Cartesia). How to choose, personalize the phrase and use `kickoff`: [docs/START-THE-CONVERSATION.md § Personalize the opening](docs/START-THE-CONVERSATION.md#personalize-the-opening).
+`setOpeningPhrase` sets the intellect's `opening_phrase`, the line spoken as the first turn of every avatar join. It is a template (`{{ var }}` and `{% if var %}` syntax). Pass `null` to clear it, or `SILENT_OPENING` for a silent opening so the browser can send the first turn with `kickoff`. How to choose, personalize the phrase and use `kickoff`: [docs/START-THE-CONVERSATION.md § Personalize the opening](docs/START-THE-CONVERSATION.md#personalize-the-opening).
 
 `setThreadStartTools` lists tool ids that run once at the start of every thread, before the first turn. Only `api` and `code` tools are supported. Pass `[]` to clear.
 
-`setAvatarSummaryConfig` shapes the summary written when an avatar session ends. `analysis` maps output keys to what the model should extract, `template` renders them (every `{{ key }}` must be an `analysis` key), `content_type` is one of `SUMMARY_CONTENT_TYPES`. The result is stored on the thread as a `summary` message. Pass `null` to return to the default one-paragraph summary.
+`setAvatarSummaryConfig` shapes the summary written when an avatar session ends. `analysis` maps output keys to what the model should extract, `template` renders them (it can also use a variable every session provides, and a missing variable fails the whole summary), `content_type` is one of `SUMMARY_CONTENT_TYPES`. The result is stored on the thread as a `summary` message. Pass `null` to return to the default one-paragraph summary.
 
 `intellectConfig.describe(configId, ks)` returns every writable field under `editable` (`null` when the server did not echo it) plus `capabilityNames`. Wire it directly to a settings UI.
 
@@ -1217,7 +1217,7 @@ await mgmt.knowledge.deleteRecord(rec.id, ks, { confirmPermanent: true });
 | [docs/DYNAMIC-DATA-INJECTION.md](docs/DYNAMIC-DATA-INJECTION.md) | `request_vars`, the app-supplied context channel: merge and persistence semantics, `page_context`, and when to nudge with `speak()` |
 | [docs/EXTERNAL-API-INTEGRATIONS.md](docs/EXTERNAL-API-INTEGRATIONS.md) | Wiring an agent-called tool to a durable write against your own external API (CRM, spreadsheet, ticketing) |
 | [docs/MCP-INTEGRATIONS.md](docs/MCP-INTEGRATIONS.md) | Wiring a whole MCP server's tool surface at once |
-| [docs/STRUCTURED-DATA-FORMS.md](docs/STRUCTURED-DATA-FORMS.md) | Collecting typed fields from the user mid-conversation (`user_properties_forms`): schema, rendering, where submitted values go |
+| [docs/STRUCTURED-DATA-FORMS.md](docs/STRUCTURED-DATA-FORMS.md) | Collecting typed fields from the user mid-conversation: form config, answering the call, rendering |
 | [docs/VOICE-INPUT-MODES.md](docs/VOICE-INPUT-MODES.md) | Choosing open-mic or push-to-talk, and the UX, accessibility and safety details around each |
 | [docs/START-THE-CONVERSATION.md](docs/START-THE-CONVERSATION.md) | Choosing the first turn: scripted template opening or silent opening (`SILENT_OPENING`) + `kickoff`, the preset-question pattern, what fires on the wire, the `speak()` hold |
 | [docs/lifecycle/README.md](docs/lifecycle/README.md) | Event-driven rules: reference and [recipe](docs/lifecycle/recipes.md) to auto-summarize conversations and email a human when analysis lands |

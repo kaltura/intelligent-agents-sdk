@@ -25,6 +25,10 @@ const SECRET_USER = '1900000000:sock-secret-user';
 const SECRET_CRED = 'srv-cred-c2VjcmV0';
 const serverTurn = (over = {}) => ({ url: 'relay.example.net', username: SECRET_USER, credential: SECRET_CRED, ttl: 86400, ...over });
 const SERVER_URLS = turnServers('relay.example.net').urls;
+// Next to the configured entry: the server entry keeps UDP 443, TCP 80 and TLS 443, and the
+// configured entry on another host keeps TLS 443.
+const SERVER_PICK = SERVER_URLS.slice(1);
+const FALLBACK_SLOT = { ...FALLBACK, urls: FALLBACK.urls.slice(3) };
 
 /**
  * A connected session. `perSocket(n)` gives the extra `onServerConnected` fields for the n-th
@@ -64,7 +68,7 @@ const serverEntry = (pc) => pc.config.iceServers.find((s) => s.credential === SE
 test('turn in onServerConnected: both peers get the server entry first, then the configured one', async () => {
   const { session } = await connected();
   for (const pc of [asrPeer(), stvPeer()]) {
-    assert.deepEqual(pc.config.iceServers, [{ urls: SERVER_URLS, username: SECRET_USER, credential: SECRET_CRED }, FALLBACK]);
+    assert.deepEqual(pc.config.iceServers, [{ urls: SERVER_PICK, username: SECRET_USER, credential: SECRET_CRED }, FALLBACK_SLOT]);
     assert.equal(pc.config.bundlePolicy, 'max-bundle');
   }
   assert.equal(stvPeer().config.iceTransportPolicy, 'relay');
@@ -207,29 +211,37 @@ test('a browser that refuses the configured entry still fails as before', async 
 
 test('401 on a server-only URL sets the server entry aside for later peers', async () => {
   const { session } = await connected();
-  stvPeer().fireCandidateError({ errorCode: 701, url: SERVER_URLS[0] });
+  stvPeer().fireCandidateError({ errorCode: 701, url: SERVER_URLS[1] });
   assert.equal(session._serverTurn.bad, false, 'a non-auth error is ignored');
-  stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[0] });
+  stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[1] });
   assert.equal(session._serverTurn.bad, true);
   assert.deepEqual(session._iceServers(), [FALLBACK]);
   session.disconnect();
 });
 
-test('401 on a URL the configured entry also uses does not mark the server entry', async () => {
-  const shared = FALLBACK.urls[2];
-  const { session } = await connected({ perSocket: () => ({ turn: serverTurn({ url: undefined, urls: [shared, 'turn:relay2.example.net:3478?transport=udp'] }) }) });
-  stvPeer().fireCandidateError({ errorCode: 401, url: shared });
+test('401 on a URL either entry could mean does not mark the server entry', async () => {
+  const { session } = await connected({ perSocket: () => ({ turn: serverTurn({ url: HOST }) }) });
+  // A browser may report port 80 with no transport: UDP 80 is the configured entry's, TCP 80 the server's.
+  stvPeer().fireCandidateError({ errorCode: 401, url: `turn:${HOST}:80` });
   assert.equal(session._serverTurn.bad, false);
-  stvPeer().fireCandidateError({ errorCode: 401, url: 'turn:relay2.example.net:3478?transport=udp' });
+  stvPeer().fireCandidateError({ errorCode: 401, url: FALLBACK.urls[1] });
   assert.equal(session._serverTurn.bad, true);
   session.disconnect();
 });
 
-test('server entry on the configured host: each UDP address is in one entry, and a 401 on the server UDP URL sets it aside', async () => {
+test('server entry on the configured host: no URL is in both entries, and a 401 on the configured URL leaves the server entry all 4', async () => {
   const { session } = await connected({ perSocket: () => ({ turn: serverTurn({ url: HOST }) }) });
   const [srv, fb] = stvPeer().config.iceServers;
-  assert.deepEqual(srv.urls, FALLBACK.urls.filter((u) => u !== FALLBACK.urls[0]));
-  assert.deepEqual(fb.urls, FALLBACK.urls.filter((u) => u !== FALLBACK.urls[1]));
+  assert.deepEqual(srv.urls, FALLBACK.urls.slice(1));
+  assert.deepEqual(fb.urls, FALLBACK.urls.slice(0, 1));
+  stvPeer().fireCandidateError({ errorCode: 401, url: FALLBACK.urls[0] });
+  assert.equal(session._serverTurn.bad, false);
+  assert.deepEqual(session._iceServers(), [{ urls: FALLBACK.urls, username: SECRET_USER, credential: SECRET_CRED }]);
+  session.disconnect();
+});
+
+test('server entry on the configured host: a 401 on a server URL sets it aside', async () => {
+  const { session } = await connected({ perSocket: () => ({ turn: serverTurn({ url: HOST }) }) });
   stvPeer().fireCandidateError({ errorCode: 401, url: FALLBACK.urls[1] });
   assert.equal(session._serverTurn.bad, true);
   assert.deepEqual(session._iceServers(), [FALLBACK]);
@@ -246,7 +258,7 @@ test('engine that rejects query strings: split kept, and a 401 on the stripped s
   const { session } = await connected({ perSocket: () => ({ turn: serverTurn({ url: HOST }) }), rtc: NoQuery });
   const [srv, fb] = stvPeer().config.iceServers;
   assert.deepEqual(srv.urls, [`turn:${HOST}:443`, `turns:${HOST}:443`]);
-  assert.deepEqual(fb.urls, [`turn:${HOST}:80`, `turns:${HOST}:443`]);
+  assert.deepEqual(fb.urls, [`turn:${HOST}:80`]);
   stvPeer().fireCandidateError({ errorCode: 401, url: `turn:${HOST}:80` });
   assert.equal(session._serverTurn.bad, false, 'a 401 on a configured-only URL does not count');
   stvPeer().fireCandidateError({ errorCode: 401, url: `turn:${HOST}:443` });
@@ -390,7 +402,7 @@ test('no TURN at all: one [turn] warning', async () => {
 test('server credentials never appear in logs, events or the serialized session', async () => {
   const { session, logs, events, sockets } = await connected();
   sockets[0].server('turnCredentials', serverTurn({ credential: 'srv-cred-other' }));
-  stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[0] });
+  stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[1] });
   const dump = JSON.stringify({ logs, events: events.map((e) => e.p) }) + safeJson(session);
   for (const secret of [SECRET_USER, SECRET_CRED, 'srv-cred-other', 'sock-secret-user']) assert.ok(!dump.includes(secret), 'secret leaked');
   assert.equal(Object.keys(session).includes('_serverTurn'), false);
@@ -404,12 +416,12 @@ test('a 401 counts against credentials applied to a peer only after its next ICE
     sockets[0].server('turnCredentials', serverTurn({ credential: 'cred-b' }));
     const pc = asrPeer();
     assert.equal(pc.config.iceServers[0].credential, 'cred-b');
-    pc.fireCandidateError({ errorCode: 401, url: SERVER_URLS[0] });
+    pc.fireCandidateError({ errorCode: 401, url: SERVER_URLS[1] });
     assert.equal(session._serverTurn.bad, false, 'the peer still gathers with the servers it had');
     pc.setIce('failed');
     await until(() => events.some((e) => e.ev === 'mediaRecovered'));
     assert.equal(pc.iceRestarted, 1);
-    pc.fireCandidateError({ errorCode: 401, url: SERVER_URLS[0] });
+    pc.fireCandidateError({ errorCode: 401, url: SERVER_URLS[1] });
     assert.equal(session._serverTurn.bad, true, first.turn ? 'rotated credentials' : 'peer built with no server entry');
     session.disconnect();
   }
@@ -511,7 +523,7 @@ test('401 on a query-less URL that may stand for a shared TCP URL marks nothing 
 test('a 401 on the server entry warns once, and says when no configured entry is left', async () => {
   for (const [turnServerUrl, text] of [[HOST, 'New connections use the configured TURN entry only.'], ['', 'no turnServerUrl is set']]) {
     const { session, logs } = await connected({ cfg: { turnServerUrl } });
-    stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[0] });
+    stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[1] });
     asrPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[1] });
     const warned = logs.filter((l) => l.msg.startsWith('[turn] '));
     assert.equal(warned.length, 1);
@@ -545,7 +557,7 @@ test('401 on the configured entry with no server entry in the list marks nothing
 test('401 from an earlier server entry the peer still gathers with blames neither entry', async () => {
   const { session, sockets } = await connected({ perSocket: () => ({ turn: serverTurn({ credential: 'cred-a' }) }) });
   sockets[0].server('turnCredentials', serverTurn({ credential: 'cred-b', url: 'relay-b.example.net' }));
-  stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[0] });
+  stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[1] });
   assert.equal(session._serverTurn.bad, false);
   assert.equal(session._fallbackBad, false);
   session.disconnect();
@@ -624,7 +636,7 @@ test('identical credentials sent again keep a refused entry set aside and the re
   assert.equal(session._takeTurnRefresh(), true);
   sockets[0].server('turnCredentials', serverTurn({ ttl: 600 }));
   assert.equal(session._takeTurnRefresh(), false, 'the refresh is not armed again');
-  stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[0] });
+  stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[1] });
   sockets[0].server('turnCredentials', serverTurn({ ttl: 600 }));
   assert.equal(session._serverTurn.bad, true);
   session.disconnect();
@@ -633,7 +645,7 @@ test('identical credentials sent again keep a refused entry set aside and the re
 test('a refused server entry is never renewed', async () => {
   const c = clock();
   const { session } = await connected({ cfg: { now: c.now }, perSocket: () => ({ turn: serverTurn({ ttl: 600 }) }) });
-  stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[0] });
+  stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[1] });
   c.t += 590_000;
   assert.equal(session._takeTurnRefresh(), false);
   session.disconnect();
@@ -653,7 +665,7 @@ test('applied in place, the peer keeps its policy and the query strings', async 
   const { session, sockets } = await connected({ perSocket: () => ({}) });
   sockets[0].server('turnCredentials', serverTurn());
   const pc = stvPeer();
-  assert.deepEqual(pc.config.iceServers[0].urls, SERVER_URLS);
+  assert.deepEqual(pc.config.iceServers[0].urls, SERVER_PICK);
   assert.equal(pc.config.iceTransportPolicy, 'relay');
   session.disconnect();
 });
@@ -766,7 +778,7 @@ test('caller turnCredentials are copied: changing the object later changes nothi
 for (const [name, change] of [['the username', { username: `${SECRET_USER}-2` }], ['the host', { url: 'relay-b.example.net' }]]) {
   test(`credentials that differ only in ${name} are a new set`, async () => {
     const { session, sockets } = await connected();
-    stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[0] });
+    stvPeer().fireCandidateError({ errorCode: 401, url: SERVER_URLS[1] });
     assert.equal(session._serverTurn.bad, true);
     sockets[0].server('turnCredentials', serverTurn(change));
     assert.equal(session._serverTurn.bad, false);
@@ -867,17 +879,17 @@ test('environment that sends nothing: the configured entry alone, no [turn] warn
 test('environment that sends short-lived credentials for a bare host: server entry first, base64 credential kept exactly', async () => {
   const { session } = await connected({ perSocket: () => ({ turn: backendTurn('relay.example.net') }) });
   const [first, second] = stvPeer().config.iceServers;
-  assert.deepEqual(first, { urls: turnServers('relay.example.net').urls, username: `1900000000:${sid}`, credential: 'c2Vj+cmV0/8=' });
-  assert.deepEqual(second, FALLBACK);
+  assert.deepEqual(first, { urls: SERVER_PICK, username: `1900000000:${sid}`, credential: 'c2Vj+cmV0/8=' });
+  assert.deepEqual(second, FALLBACK_SLOT);
   session.disconnect();
 });
 
 test('the server moves to a new relay host: the next session uses it and the old host is not kept', async () => {
   const { session, sockets } = await connected({ perSocket: (n) => ({ turn: backendTurn(n === 0 ? 'relay.example.net' : 'relay-v2.example.net', { credential: `cred-${n}` }) }) });
-  assert.deepEqual(peerUrls(stvPeer())[0], turnServers('relay.example.net').urls);
+  assert.deepEqual(peerUrls(stvPeer())[0], SERVER_PICK);
   await session._coldReconnect('test');
   assert.equal(sockets.length, 2);
-  assert.deepEqual(peerUrls(stvPeer())[0], turnServers('relay-v2.example.net').urls);
+  assert.deepEqual(peerUrls(stvPeer())[0], turnServers('relay-v2.example.net').urls.slice(1));
   assert.equal(stvPeer().config.iceServers[0].credential, 'cred-1');
   const hosts = new Set(peerUrls(stvPeer()).flat().map((u) => new URL(u.replace(/^turns?:/, 'http://')).hostname));
   assert.deepEqual([...hosts].sort(), ['relay-v2.example.net', HOST].sort(), 'the old host is gone');
@@ -887,7 +899,7 @@ test('the server moves to a new relay host: the next session uses it and the old
 test('a new relay host that refuses the credentials: later peers use the configured entry, one warning', async () => {
   const { session, logs } = await connected({ perSocket: () => ({ turn: backendTurn('relay-v2.example.net') }) });
   const urls = turnServers('relay-v2.example.net').urls;
-  stvPeer().fireCandidateError({ errorCode: 401, url: urls[0] });
+  stvPeer().fireCandidateError({ errorCode: 401, url: urls[1] });
   assert.equal(session._serverTurn.bad, true);
   assert.deepEqual(session._iceServers(), [FALLBACK]);
   assert.equal(logs.filter((l) => l.msg.includes('[turn]')).length, 1);
@@ -924,7 +936,7 @@ test('prepare() then connect() with time left: one socket, the server entry on b
   await session.prepare();
   await session.connect();
   assert.equal(sockets.length, 1);
-  for (const pc of [asrPeer(), stvPeer()]) assert.deepEqual(pc.config.iceServers, [{ urls: SERVER_URLS, username: SECRET_USER, credential: SECRET_CRED }, FALLBACK]);
+  for (const pc of [asrPeer(), stvPeer()]) assert.deepEqual(pc.config.iceServers, [{ urls: SERVER_PICK, username: SECRET_USER, credential: SECRET_CRED }, FALLBACK_SLOT]);
   const text = JSON.stringify([events, logs]);
   assert.ok(!text.includes(SECRET_CRED) && !text.includes(SECRET_USER), 'no secret leaked');
   session.disconnect();

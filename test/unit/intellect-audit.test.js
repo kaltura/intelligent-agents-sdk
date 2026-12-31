@@ -12,7 +12,7 @@ import { auditIntellectConfig } from '../../src/management/intellect-config.js';
 
 const ADMIN_KS = 'djJ8' + 'A'.repeat(40);
 const prompt = (value, over = {}) => ({ type: 'custom', key: 'k1', label: 'L', headerTemplate: '## H', value, ...over });
-const FORM = { call_stage: 'start', properties: [{ key: 'name', type: 'str' }] };
+const FORM = { id: 0, title: 'T', purpose: null, properties: [{ key: 'name', type: 'text', label: null, required: false }] };
 const base = (over = {}) => ({ id: 7, type: 'brain', ...over });
 
 const OAUTH_TOOL = api({
@@ -25,8 +25,8 @@ const OAUTH_TOOL = api({
 const TABLE = [
   ['clean config', base({ prompts: [prompt('Be kind.')], tool_ids: ['t1'], capabilities: { kaltura_genie_experiences: 'off' } }), { tools: [{ id: 't1' }], skills: [] }, []],
   ['external_intellect returns early', { id: 7, type: 'external', tool_ids: ['gone'], knowledge_ids: [1, 2] }, { tools: [] }, ['external_intellect']],
-  ['invalid_user_properties_forms', base({ user_properties_forms: [{ call_stage: 'bogus', properties: [] }] }), {}, ['invalid_user_properties_forms']],
-  ['valid user_properties_forms', base({ user_properties_forms: [FORM] }), {}, []],
+  ['invalid_user_properties_forms', base({ initialized_variables: { user_properties_forms: [{ properties: [] }] } }), {}, ['invalid_user_properties_forms']],
+  ['valid user_properties_forms', base({ initialized_variables: { user_properties_forms: [FORM] } }), {}, []],
   ['secret_ref_unresolved: prompt names a missing secret', base({ prompts: [prompt('Key {{secrets.TOKEN}}')], secrets: {} }), {}, ['secret_ref_unresolved']],
   ['secret_ref: a known secret is fine', base({ prompts: [prompt('Key {{secrets.TOKEN}}')], secrets: { TOKEN: 'x' } }), {}, []],
   ['secret_ref_bad_prefix', base({ prompts: [prompt('Key {{variables.secrets.TOKEN}}')], secrets: { TOKEN: 'x' } }), {}, ['prompt_client_variable_not_allowed', 'secret_ref_bad_prefix']],

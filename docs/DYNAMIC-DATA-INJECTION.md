@@ -128,7 +128,8 @@ A bracketed tag like `[SECTION CHANGE]` is not a wire-level feature. It's a conv
 
 | Agent is... | `speak()` does |
 |---|---|
-| Idle, or still thinking about the last turn | Sends now. Text sent while it's thinking merges into that turn. |
+| Idle, or still thinking about the last turn (open mic) | Sends now. Text sent while it's thinking replaces that turn. To send both messages, put them in one `speak()`. |
+| In tap-to-talk mode, and the last typed or tapped turn has no spoken reply yet | Holds the text, then sends it when that reply starts to talk, or ends without talking. |
 | Talking a normal reply | Sends now. The avatar stops mid-sentence and answers the new text (barge-in). |
 | In a turn typed text can't interrupt: its opening line right after `connect()`, its replayed line after `resume()`, or its own "are you still there?" check-in | Holds the text, then sends it the instant that turn ends. |
 
@@ -152,7 +153,9 @@ Guardrails (`onBeforeSend`, `maxTurnsPerMinute`, tap-to-talk, disclosure) run wh
 
 ## Answering an agent-initiated request
 
-The mechanisms above all push data from your app *to* the agent. There's also a path in the other direction: your agent's configuration can require the agent to ask the viewer for specific structured fields at some point in the conversation (an email, a booking date, a support ticket's category). See [STRUCTURED-DATA-FORMS.md](STRUCTURED-DATA-FORMS.md) for how to configure what it asks for. Once your UI collects the viewer's answer, hand it back with:
+The mechanisms above all push data from your app *to* the agent. There's also a path in the other direction: the agent can ask the viewer for typed fields (an email, a booking date, a ticket category) with a form you configure. The request arrives as the `show_user_properties_form` client tool, and you answer it with `session.respondToTool()`. See [Structured data forms](STRUCTURED-DATA-FORMS.md).
+
+For a form your app shows on its own, hand the values back with:
 
 ```js
 session.updateRequestVars({ email: 'ada@example.com' });
