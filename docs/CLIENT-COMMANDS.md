@@ -119,6 +119,15 @@ A handler's return value (or thrown/rejected error) is captured and re-emitted a
 
 A network failure throws. A disconnected session throws `invalid_state`.
 
+When to answer again:
+
+| Result | Call again? |
+|---|---|
+| `http_error` with `status` 422, 413 or 5xx, or a thrown network failure | Yes. The tool call is still open |
+| `http_error` with `status` 404 | No. It is final: another user's token, already answered, or timed out |
+
+Only the session's own user or an admin token can answer. A user-properties form answer is limited to 2,000 characters per value and 10,000 in total, measured as JSON.
+
 ---
 
 ## Limits and gotchas
