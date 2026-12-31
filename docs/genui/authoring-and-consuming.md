@@ -8,7 +8,7 @@ Set capabilities **at intellect creation** (the agent's configuration). Do not c
 
 `kind` is `tool`, `segment`, `mode`, or `prompt`. This only names the mechanism that gates the capability on or off. It says nothing about whether the capability's *content* is persona-steerable.
 
-`avatar_filler` (`kind: 'prompt'`) is the exception to watch for. Its filler phrasing is NOT reliably steerable via `base_directive`, even though it streams as a "spoken" segment alongside `avatar`/`text` (see [../wire-protocol/events-catalog.md](../wire-protocol/events-catalog.md)). Disable the capability if the default phrasing doesn't fit your persona.
+`avatar_filler` has no effect. The name is accepted.
 
 | Capability | Default | Kind | Gates runtime | Notes |
 |---|---|---|---|---|

@@ -618,6 +618,16 @@ test('renderClips: non-array gives []; a clip with no entryId and no url is drop
   assert.deepEqual(Object.keys(out[0]).sort(), ['embedUrl', 'endTime', 'entryId', 'startTime', 'thumbnailUrl', 'url']);
 });
 
+test('renderClips: a document clip keeps its pages and asset and has no times', () => {
+  const [c] = vg.renderClips([{ entry_id: '1_a', start_time: 0, end_time: 0, type: 'DOCUMENT', start_page: 5, end_page: 5, asset_id: '1_asset' }], CTX);
+  assert.equal(c.type, 'DOCUMENT');
+  assert.equal(c.startPage, 5);
+  assert.equal(c.endPage, 5);
+  assert.equal(c.assetId, '1_asset');
+  assert.equal(c.startTime, null);
+  assert.equal(c.endTime, null);
+});
+
 test('renderClips: blocks an unsafe url scheme and uses no partnerId guess', () => {
   const [c] = vg.renderClips([{ entry_id: '1_a', video_link: 'javascript:x()', thumbnail: 'data:x' }]);
   assert.equal(c.url, '');
@@ -640,6 +650,14 @@ test('mountWidget video-gallery: untitled clip shows its time range and labels t
     assert.equal(btn.getAttribute('aria-label'), 'Play: 1_aaaaaaaa, 1:24-3:20');
     const meta = findAll(root, (n) => n.className === 'kgenui__meta').map((n) => n.textContent);
     assert.deepEqual(meta, ['1:24-3:20']);
+  } finally { delete globalThis.document; }
+});
+
+test('mountWidget video-gallery: a document clip shows its pages from 1', async () => {
+  try {
+    const { root } = await mountClips([{ entryId: '1_a', title: 'Guide', startTime: null, endTime: null, startPage: 5, endPage: 5 }, { entryId: '1_b', title: 'Spec', startTime: null, endTime: null, startPage: 0, endPage: 2 }], () => {});
+    const meta = findAll(root, (n) => n.className === 'kgenui__meta').map((n) => n.textContent);
+    assert.deepEqual(meta, ['page 6', 'pages 1-3']);
   } finally { delete globalThis.document; }
 });
 

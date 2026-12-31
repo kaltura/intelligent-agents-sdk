@@ -69,7 +69,9 @@ ICE trickles both ways: → asr-webrtc-ice-candidate, ← asr-ice-candidate
 
 ### 5b. Audio-mode WebRTC (separate from the ASR uplink)
 
-Some agents run in **audio/phone mode**. Their `stvNewSession` reply carries `status: "audio/phone mode - no STV session"` and no `session_id` or `webrtc_url` ([§4b](events-catalog.md#4b-server--client-on-handshakesession-phase)).
+A live session needs an agent with exactly one avatar. Otherwise the server answers `unsupportedClient`.
+
+A `stvNewSession` reply can also report **audio/phone mode**. That reply carries `status: "audio/phone mode - no STV session"` and no `session_id` or `webrtc_url` ([§4b](events-catalog.md#4b-server--client-on-handshakesession-phase)).
 
 `KalturaAvatarSession` handles that reply as follows:
 

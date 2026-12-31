@@ -446,7 +446,7 @@ export class KalturaChatSession extends Emitter {
    * `{ok:false, reason:'timeout'}` after 15 s with no answer;
    * see that method's doc for the full contract). Because chat
    * segments are parsed mid-stream, calling this from an `onToolCall` handler
-   * unblocks the brain within the SAME turn.
+   * unblocks the brain within the SAME turn. After an HTTP error, retry only 422, 413 or 5xx: a 404 is final.
    * @param {string} id `call.toolMetadata.id` from the tool call being acknowledged.
    * @param {object|null} response JSON-serializable result (plain object), or `null` to skip.
    * @returns {Promise<{ok:boolean, reason?:string, status?:number}>}

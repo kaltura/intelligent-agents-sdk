@@ -18,7 +18,7 @@
  * INTERACTIVITY: pass `opts.onAction(action, payload)` to receive user intent the
  * widget can't fulfil itself — the host wires these to the session:
  *   - 'followup'  {question}                  → e.g. session.speak(question)
- *   - 'play'      {entryId?, url?, embedUrl?, startTime?, endTime?}
+ *   - 'play'      {entryId?, url?, embedUrl?, startTime?, endTime?, startPage?, endPage?, assetId?}
  *                                              → a video-gallery clip or a content-gallery video slide was clicked (times in seconds, or `null`)
  *   - 'open'      {url}                       → a link/source/content card was activated
  *   - 'submit'    {values, formId}            → a structured-data form was submitted. Send the values with speak() or updateRequestVars(); submitStructuredDataForm(values) sends the values to the server (the agent does not see them) and does not send formId.
@@ -198,7 +198,7 @@ const BUILDERS = {
       const card = el('li', 'kgenui__card');
       card.appendChild(playButton(v, stage, onAction));
       if (v && v.title) card.appendChild(el('span', 'kgenui__title', safeText(v.title, 500)));
-      const range = fmtRange(v && v.startTime, v && v.endTime);
+      const range = clipRange(v);
       if (range) card.appendChild(el('span', 'kgenui__meta', range));
       if (v && v.duration) card.appendChild(el('span', 'kgenui__meta', safeText(v.duration, 40)));
       return card;
@@ -448,13 +448,19 @@ function fmtRange(start, end) {
   if (typeof start !== 'number' || !Number.isFinite(start)) return '';
   return typeof end === 'number' && Number.isFinite(end) ? `${fmtTime(start)}-${fmtTime(end)}` : fmtTime(start);
 }
+/** The label of a clip: its pages (which count from 0) for a document, else its time range. */
+function clipRange(v) {
+  if (!v || !Number.isFinite(v.startPage)) return fmtRange(v && v.startTime, v && v.endTime);
+  const first = v.startPage + 1;
+  return v.endPage > v.startPage ? `pages ${first}-${v.endPage + 1}` : `page ${first}`;
+}
 /**
  * The play button of a clip: a focusable `<button>` around the thumbnail (or a glyph).
  * Click mounts the clip's Kaltura player in `stage` when it has an embed URL, and always fires `onAction('play', ...)`.
  */
 function playButton(v, stage, onAction) {
   const img = safeImg(v && v.thumbnailUrl, safeText((v && v.alt) || (v && v.title), 300));
-  const range = fmtRange(v && v.startTime, v && v.endTime);
+  const range = clipRange(v);
   const btn = el('button', 'kgenui__play');
   btn.type = 'button';
   btn.setAttribute('aria-label', 'Play: ' + safeText((v && v.title) || (v && v.entryId), 300) + (range ? ', ' + range : ''));
@@ -467,6 +473,7 @@ function playButton(v, stage, onAction) {
     onAction('play', {
       entryId: v && v.entryId, url: v && v.url, embedUrl: v && v.embedUrl,
       startTime: v && v.startTime, endTime: v && v.endTime,
+      ...(Number.isFinite(v && v.startPage) ? { startPage: v.startPage, endPage: v.endPage, assetId: v.assetId } : {}),
     });
   });
   return btn;

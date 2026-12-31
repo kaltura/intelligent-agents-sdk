@@ -14,8 +14,10 @@ import { safeText, safeUrl } from '../../../core/safety.js';
 import { thumbnailUrl, playerEmbedUrl } from '../../../core/kaltura-media.js';
 
 /**
- * @typedef {{entryId:string, startTime:number|null, endTime:number|null, thumbnailUrl:string, url:string, embedUrl:string}} GenUIClip
- * A playable span of one Kaltura entry. `startTime` and `endTime` are seconds, or `null` when absent.
+ * @typedef {{entryId:string, startTime:number|null, endTime:number|null, thumbnailUrl:string, url:string, embedUrl:string, type?:string, startPage?:number, endPage?:number, assetId?:string}} GenUIClip
+ * A span of one Kaltura entry. `startTime` and `endTime` are seconds, or `null` when absent.
+ * A `type:'DOCUMENT'` clip is a page span: both times are `null`, and `startPage` and
+ * `endPage` count from 0.
  */
 
 /**
@@ -44,10 +46,19 @@ function clipFields(o, ctx) {
   // Prefer an explicit thumbnail; else derive the canonical CDN thumbnail from the id+partnerId.
   const thumb = safeUrl(o.thumbnailUrl ?? o.thumbnail ?? o.thumb ?? '', ctx.urlPolicy || {})
     || (pid ? thumbnailUrl(entryId, pid, { width: 480 }) : '');
+  const type = safeText(o.type ?? '', 40);
+  const isDocument = type.toUpperCase() === 'DOCUMENT';
+  const startPage = seconds(o.startPage ?? o.start_page);
+  const endPage = seconds(o.endPage ?? o.end_page);
+  const assetId = safeText(o.assetId ?? o.asset_id ?? '', 100);
   return {
     entryId,
-    startTime: seconds(o.startTime ?? o.start_time ?? o.start),
-    endTime: seconds(o.endTime ?? o.end_time ?? o.end),
+    startTime: isDocument ? null : seconds(o.startTime ?? o.start_time ?? o.start),
+    endTime: isDocument ? null : seconds(o.endTime ?? o.end_time ?? o.end),
+    ...(type ? { type } : {}),
+    ...(startPage === null ? {} : { startPage }),
+    ...(endPage === null ? {} : { endPage }),
+    ...(assetId ? { assetId } : {}),
     thumbnailUrl: thumb,
     url: safeUrl(o.url ?? o.playUrl ?? o.link ?? o.video_link ?? '', ctx.urlPolicy || {}),
     // A real Kaltura player iframe src derived from the entry id (when partnerId is known).

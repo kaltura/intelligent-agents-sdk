@@ -80,7 +80,9 @@ A clip is one span of a Kaltura entry. Video-gallery items and the `clips` of ot
 | Field | Meaning |
 |---|---|
 | `entryId` | Kaltura entry id |
-| `startTime`, `endTime` | Seconds, or `null` when absent |
+| `startTime`, `endTime` | Seconds, or `null` when absent. Always `null` for a document |
+| `type` | The source type when given, for example `DOCUMENT` |
+| `startPage`, `endPage`, `assetId` | A document clip. Pages count from 0, and `mountWidget` shows them from 1 |
 | `thumbnailUrl` | The given thumbnail, else derived from `entryId` when the render ctx has `partnerId` |
 | `url` | Link to the clip, scheme-checked |
 | `embedUrl` | Player iframe URL derived from `entryId`, as above |
