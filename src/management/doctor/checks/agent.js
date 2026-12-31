@@ -212,6 +212,20 @@ export const maxConversation = {
   },
 };
 
+/** A live avatar session needs exactly one avatar. @type {DoctorCheck} */
+export const avatarCount = {
+  id: 'avatar-count', category: 'avatar', scope: 'agent', needs: [], codes: ['avatar_count_not_one'],
+  run(/** @type {AgentView} */ view) {
+    const n = Array.isArray(view.agent.avatarIds) ? view.agent.avatarIds.length : 0;
+    if (n === 1) return [];
+    return [found('warn', 'avatar_count_not_one', view, {
+      field: 'avatarIds',
+      message: `Agent ${view.agentId} has ${n} avatars. A live avatar session needs exactly one, so connect() fails with unsupported_client. Text chat still works.`,
+      fix: `${n === 0 ? 'Add' : 'Keep'} one avatar: await mgmt.agents.update({ agentId: '${view.agentId}', avatarIds: ['<avatar-id>'] }, adminKs)${n === 0 ? '. Ignore this for a text-only agent.' : ''}`,
+    })];
+  },
+};
+
 /** An intellect that stores `avatar: 'disabled'` under an agent that has avatars. @type {DoctorCheck} */
 export const avatarCapability = {
   id: 'avatar-capability', category: 'avatar', scope: 'agent', needs: ['intellect'], codes: ['capability_disabled_vetoes_avatar'],
