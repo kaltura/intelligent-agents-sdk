@@ -167,15 +167,21 @@ const recovered = (evs) => evs.some((e) => e.type === 'toolSpiralRecovering');
 /**
  * The requests the SDK saw, from its own `turnStart` events: a reply with `isNewTurn: true` begins one, a reply with
  * `false` continues it. Each request lists the calls its replies streamed, the same call repeated counted once.
+ * One exception: after a silent reply, a spoken request can come back with words added. Calls already run for it are
+ * listed in `ran`, and are not expected again.
  * @param {Ev[]} evs @param {ReturnType<typeof serverView>} sv
  */
 function requestsOf(evs, sv) {
-  /** @type {{ids: string[], flags: (boolean|undefined)[], calls: Map<string, Set<string>>}[]} */
+  /** @type {{ids: string[], flags: (boolean|undefined)[], calls: Map<string, Set<string>>, ran: Map<string, Set<string>>}[]} */
   const groups = [];
   for (const e of evs) {
     if (e.type !== 'turnStart') continue;
     const id = String(e.detail.speechId);
-    if (e.detail.isNewTurn === true || groups.length === 0) groups.push({ ids: [], flags: [], calls: new Map() });
+    if (e.detail.isNewTurn === true || groups.length === 0) {
+      const prev = groups[groups.length - 1];
+      const ran = prev && addedToSilentReply(sv, prev.ids[prev.ids.length - 1], id) ? union(prev.ran, prev.calls) : new Map();
+      groups.push({ ids: [], flags: [], calls: new Map(), ran });
+    }
     const g = groups[groups.length - 1];
     g.ids.push(id); g.flags.push(e.detail.serverIsNewTurn);
     for (const [name, keys] of sv.calls.get(id) ?? []) {
@@ -192,7 +198,22 @@ const requestsCalling = (reqs, name) => reqs.filter((g) => (g.calls.get(name)?.s
 const extraCalls = (reqs, name) => reqs.reduce((n, g) => n + Math.max(0, (g.calls.get(name)?.size ?? 0) - 1), 0);
 
 /** Calls to `name` the server made, summed over requests: a call repeated inside one request is one call. @param {ReturnType<typeof requestsOf>} reqs @param {string} name */
-const groupedCalls = (reqs, name) => reqs.reduce((n, g) => n + (g.calls.get(name)?.size ?? 0), 0);
+const groupedCalls = (reqs, name) => reqs.reduce((n, g) => n + [...(g.calls.get(name) ?? [])].filter((k) => !g.ran.get(name)?.has(k)).length, 0);
+
+/** The calls of both maps. @param {Map<string, Set<string>>} a @param {Map<string, Set<string>>} b */
+const union = (a, b) => new Map([...a.keys(), ...b.keys()].map((n) => [n, new Set([...(a.get(n) ?? []), ...(b.get(n) ?? [])])]));
+
+/** The user's words in a reply id, letters and digits only. @param {string} id */
+const spokenWords = (id) => (/^[A-Za-z0-9]+-transcript-(.*)$/s.exec(id)?.[1] ?? '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+
+/** Whether reply `next` answers the words of the silent reply `prev` plus new ones, not the same words said again. @param {ReturnType<typeof serverView>} sv @param {string} prev @param {string} next */
+function addedToSilentReply(sv, prev, next) {
+  const before = spokenWords(prev);
+  const after = spokenWords(next);
+  if (!before || !after.startsWith(before) || before.endsWith(after.slice(before.length))) return false;
+  const at = (/** @type {string} */ id) => sv.fr.findIndex((f) => f.ev === 'agent_start_speech' && String(f.id) === id);
+  return !sv.fr.slice(at(prev), at(next)).some((f) => f.ev === 'stvStartedTalking');
+}
 
 /** Dispatches the SDK made for `name`. @param {Ev[]} evs @param {string} name */
 const dispatched = (evs, name) => evs.filter((e) => e.type === 'tool:dispatch' && e.detail.name === name);
