@@ -79,6 +79,9 @@ export class TurnBoundary {
     this.keepCalls = false;
   }
 
+  /** How long, in ms, the previous reply has been quiet. 0 when there is none. */
+  quietFor() { return this._prev ? this._now() - this._prev.activityAt : 0; }
+
   /** The SDK sent something the agent answers: typed text, the end of a tap-to-talk capture, a click on a rendered element. */
   sent() { this._sentAt = this._now(); }
 

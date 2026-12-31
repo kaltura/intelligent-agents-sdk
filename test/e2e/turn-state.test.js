@@ -12,6 +12,7 @@ import { ExperienceRenderer } from '../../src/experience/genui/renderer.js';
 import { Presenter } from '../../src/experience/presenter.js';
 import { SiteNavigator } from '../../src/experience/site-nav.js';
 import { TURN_QUIET_MS } from '../../src/experience/turn-boundary.js';
+import { REPEAT_PAUSE_MS } from '../../src/experience/repeat-guard.js';
 import { SILENT_OPENING, SILENT_OPENING_LABEL } from '../../src/core/opening.js';
 import { scriptHappyPath } from '../fakes/socket.js';
 import { newAvatarSession } from '../fakes/avatar-session.js';
@@ -359,4 +360,56 @@ test('session: speech_not_started names its cause: text segments only, or avatar
   const diag = await session.diagnostics();
   assert.deepEqual(diag.events.filter((e) => e.event === 'warning' && e.data.code === 'speech_not_started').map((e) => e.data.cause), ['no_avatar_segment', 'no_audio'], 'the diagnostics record keeps the cause');
   await done();
+});
+
+// ─────────────────────────── repeat guard ───────────────────────────
+
+/** `rounds` replies that each call the same tool. `between` runs after each one, before the next starts. */
+async function repeat({ rounds, between, cfg = {}, texts = () => 'next_slide {}' }) {
+  const { session, socket, advance, done } = await live(cfg);
+  opening(socket);
+  const ran = []; const spirals = [];
+  session.on('toolSpiralDetected', (p) => spirals.push([p.count, p.limit]));
+  session.onToolCall('next_slide', (a) => ran.push(a));
+  for (let i = 0; i < rounds; i++) {
+    const speechId = id(`r${i}`);
+    begin(socket, speechId); advance(600); call(socket, speechId, texts(i));
+    socket.server('agent_raw_text', { speechId, delta: JSON.stringify({ type: 'avatar', content: 'Done.' }) });   // it talks, so the spiral reconnect stays quiet
+    advance(800); finish(socket, speechId); socket.server('stvStartedTalking', {}); advance(2500); socket.server('stvFinishedTalking', { agentContent: 'Done.' }); advance(3000);
+    await between({ session, socket, advance, i });
+  }
+  await done();
+  return { ran: ran.length, spirals };
+}
+/** The app sends text, and the server reports it the way it reports speech. */
+const typed = async ({ session, socket }) => { await session.speak('Done.'); socket.server('userStartedTalking', {}); socket.server('agentTurnToTalk', { userTranscription: 'Done.' }); };
+
+test('repeat guard: an app that answers every call with speak() is stopped at the hard limit', async () => {
+  assert.deepEqual(await repeat({ rounds: 100, between: typed }), { ran: 30, spirals: [[31, 30]] });
+});
+
+test('repeat guard: two calls that take turns are each stopped', async () => {
+  const r = await repeat({ rounds: 100, between: typed, texts: (i) => `next_slide {"n": ${i % 2}}` });
+  assert.deepEqual([r.ran, r.spirals.length], [60, 2]);
+});
+
+test('repeat guard: a command the user repeats by voice is never stopped, with or without a server frame that says they spoke', async () => {
+  assert.deepEqual(await repeat({ rounds: 50, between: async () => {} }), { ran: 50, spirals: [] });
+  const heard = async ({ socket }) => { socket.server('userStartedTalking', {}); socket.server('agentTurnToTalk', { userTranscription: 'Next slide.' }); };
+  assert.deepEqual(await repeat({ rounds: 50, between: heard }), { ran: 50, spirals: [] });
+});
+
+test('repeat guard: typed commands with a pause between them are never stopped', async () => {
+  const paced = async (o) => { o.advance(REPEAT_PAUSE_MS); await typed(o); };
+  assert.deepEqual(await repeat({ rounds: 50, between: paced }), { ran: 50, spirals: [] });
+});
+
+test('repeat guard: a click starts the count over', async () => {
+  const clicks = async (o) => { if (o.i % 20 === 19) o.session.notifyHtmlElementClick({ htmlText: 'Next' }); else await typed(o); };
+  assert.deepEqual(await repeat({ rounds: 60, between: clicks }), { ran: 60, spirals: [] });
+});
+
+test('repeat guard: hardToolSpiralLimit sets it and 0 turns it off', async () => {
+  assert.equal((await repeat({ rounds: 20, between: typed, cfg: { hardToolSpiralLimit: 5 } })).ran, 5);
+  assert.equal((await repeat({ rounds: 50, between: typed, cfg: { hardToolSpiralLimit: 0 } })).ran, 50);
 });

@@ -25,6 +25,7 @@
  * | F  | typed "Next slide." twelve times           | every call is dispatched, and `toolSpiralDetected` fires only when one reply itself streamed ten tool segments |
  * | G  | `Presenter` with `oneNavPerTurn`, slides 2, 3, 4 | every request whose first call changes the slide moves it, and no more than one move per distinct call |
  * | H  | `SiteNavigator`, Alpha, Beta, Alpha        | every request navigates once, and a drop as `once_per_turn` happens only for a second call inside one request |
+ * | I  | a tool handler that calls `speak()`        | the loop ends: the call runs 30 times, the next one is stopped with `toolSpiralDetected` |
  *
  * Needs `say` (macOS) and `ffmpeg` for the spoken scenarios, which run in Chromium only (its fake microphone plays a file). The typed
  * scenarios also run in `--browser firefox|webkit|chrome`.
@@ -349,6 +350,25 @@ function doubleSend(gapMs) {
 }
 
 const SCENARIOS = {
+  I: {
+    name: 'a tool handler that answers every call with a later speak()',
+    async run(/** @type {import('playwright').Page} */ page) {
+      // The delay puts the send after the reply ended, as a handler that waits for a transition does. A send made at once
+      // replaces the reply in flight, which is the same request, so the call is dropped there.
+      await ev(page, 'testOnToolSpeak', { name: NEXT, text: 'Next slide.', delayMs: 5000 });
+      await connectAndWaitOpening(page, 'I');
+      await ev(page, 'testSpeak', 'Next slide.');
+      await waitFor(page, (e) => e.some((x) => x.type === 'toolSpiralDetected'), 420000, 'the repeat guard to stop the loop');
+      await sleep(8000);   // nothing may follow
+      return async (/** @type {Ev[]} */ evs) => {
+        const runs = dispatched(evs, NEXT).length;
+        const stops = evs.filter((e) => e.type === 'toolSpiralDetected').map((e) => e.detail);
+        report.note('I: loop', { replies: serverView(evs).starts.length, runs, stops, reconnects: evs.filter((e) => e.type === 'toolSpiralRecovering').length });
+        report.check(`I: the call ran 30 times and no more (${runs})`, runs === 30, { runs });
+        report.check('I: toolSpiralDetected fired once, for the first call stopped', stops.length === 1 && stops[0].count === 31 && stops[0].limit === 30, { stops });
+      };
+    },
+  },
   A: {
     name: 'typed "Next slide." three times',
     async run(/** @type {import('playwright').Page} */ page) {

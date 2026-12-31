@@ -185,7 +185,10 @@ An agent can retry the same client command again and again instead of narrating.
 |---|---|---|---|
 | Soft | `toolSpiralLimit` (default 10) tool segments in one turn | `toolSpiralDetected {count, limit}` | Signal only. The SDK does not interrupt the turn. |
 | Hard | `hardToolSpiralLimit` (default `toolSpiralLimit * 3`) tool segments since the last spoken or GenUI output | `toolSpiralRecovering {count, limit, lastTurnText}` | Cold reconnect. `threadId` is replayed, so the conversation memory continues. |
+| Repeat | The same call, after `hardToolSpiralLimit` runs for text your app sent | `toolSpiralDetected {count, limit}`, once | The call is not run again. `KalturaAvatarSession` only. |
 | Resend | The cold reconnect succeeds and `recoverFromSpiral` is `true` (default) | `spiralRecovered {text}` | The SDK resends the abandoned turn once, with a short nudge prefix. |
+
+**Repeat.** Text sent with `speak()` starts a new request, so an identical call can run again. A tool handler that calls `speak()` after the reply ends could loop this way. The count for a call starts over on any request that did not come from `speak()` (voice, a tap, a click), and when text is sent 30 s or more after the last reply went quiet. Typed text goes through `speak()`, so it counts. An app that repeats one identical call more often than that can raise `hardToolSpiralLimit`.
 
 Set `recoverFromSpiral:false` to resend the turn yourself from `lastTurnText`. Set any of the three limits to `0` to turn that step off. Options and a code sample: [README § Resilience: agent stalls and tool-call spirals](../../README.md#resilience-agent-stalls-and-tool-call-spirals). Prompt-side prevention: [CLIENT-COMMANDS.md](../CLIENT-COMMANDS.md).
 

@@ -55,6 +55,7 @@ import { inspectKs } from '../management/ks-inspect.js';
 import { assertRequestVars } from '../management/conversations.js';
 import { TurnMonitor } from './turn-monitor.js';
 import { TurnBoundary } from './turn-boundary.js';
+import { RepeatGuard } from './repeat-guard.js';
 import { isOpeningSpeechId, isServerLine, isUninterruptibleSpeechId } from './speech-id.js';
 import { DiagnosticsLog } from './diagnostics.js';
 import { KalturaError, errorFromErrorSegments } from '../core/errors.js';
@@ -653,6 +654,7 @@ export class KalturaAvatarSession extends Emitter {
     // Says whether an `agent_start_speech` begins a new request or continues the one before. The `isNewTurn` the
     // server sends cannot (a repeated command arrives as `false`), so the per-turn resets below follow this instead.
     this._turnBoundary = new TurnBoundary({ quietMs: cfg.turnQuietMs });
+    this._repeatGuard = new RepeatGuard();
   }
 
   // ─────────────────────────── connect ───────────────────────────
@@ -1659,6 +1661,7 @@ export class KalturaAvatarSession extends Emitter {
     if (tap) { this._socket.emit('tapToTalkEnd', {}); this._awaitTapReply(); }
     this._armBrainWatchdog();      // expect a brain response; warn if it stalls
     this._armResponsePending();    // positive "awaiting the brain" signal so the app can mask the gap
+    this._repeatGuard.sent(this._turnBoundary.quietFor());
     this._turnMonitor.sent(); this._turnBoundary.sent();
     this._lastTurnText = rawText;  // for a possible spiral-recovery resend — see `recoverFromSpiral`
   }
@@ -2752,6 +2755,7 @@ export class KalturaAvatarSession extends Emitter {
     const key = `${call.name}:${canonicalJson(call.args || {})}`;
     if (this._firedToolCalls.has(key)) return false;   // already handled this turn
     this._firedToolCalls.add(key);
+    if (this._isRepeatLoop(key)) return false;
     this._turnDispatchedToolNames.add(call.name);
     // Fused segment (parseToolCall's `fusedArgs`): the earlier arg objects belong to other
     // tools. Queue them for `_recoverFusedToolResponse` to attribute and dispatch as the
@@ -2958,6 +2962,23 @@ export class KalturaAvatarSession extends Emitter {
     this._pendingToolAcks.delete(id);
     this._audit('tool.ack', 'success', { action: pending.name });
     return { ok: true };
+  }
+
+  /**
+   * Whether this call has already run `hardToolSpiralLimit` times for text the SDK sent, with no user in between (see `RepeatGuard`).
+   * Such a call is not run again. `toolSpiralDetected` fires for the first one stopped.
+   * @param {string} key
+   */
+  _isRepeatLoop(key) {
+    const limit = this._hardToolSpiralLimit;
+    if (!limit) return false;
+    const count = this._repeatGuard.count(key);
+    if (count <= limit) return false;
+    if (count === limit + 1) {
+      this._audit('tool.repeat_stopped', 'fail', { count });
+      this.emit('toolSpiralDetected', { count, limit });
+    }
+    return true;
   }
 
   /**
@@ -3405,6 +3426,7 @@ export class KalturaAvatarSession extends Emitter {
       this._pendingFusedBlobs = []; this._turnDispatchedToolNames.clear();
       const isNewTurn = this._turnBoundary.start({ speechId: p?.speechId, isNewTurn: p?.isNewTurn });
       if (isNewTurn) {
+        this._repeatGuard.newRequest();
         if (!this._turnBoundary.keepCalls) this._firedToolCalls.clear();
         this._firedOAuthRequired.clear();
         this._turnToolSegCount = 0; this._toolSpiralSignaled = false;

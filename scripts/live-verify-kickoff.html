@@ -428,6 +428,7 @@
     window.testSendText = async (text) => { rec('sendText:call', { text }); const r = await session.sendText(text); rec('sendText:resolved', { text }); return r; };
     // ---- turn-state hooks: client tools, Presenter, SiteNavigator -------------------------------------
     window.testOnTool = (name) => { session.onToolCall(name, (args) => rec('tool:dispatch', { name, args })); rec('tool:registered', { name }); };
+    window.testOnToolSpeak = ({ name, text, delayMs }) => { session.onToolCall(name, (args) => { rec('tool:dispatch', { name, args }); setTimeout(() => session.speak(text).catch(() => {}), delayMs); }); rec('tool:registered', { name }); };
     window.testPresenter = async (cfg) => {
       const { Presenter } = await import('/src/experience/presenter.js');
       const slides = Array.from({ length: cfg.slides || 9 }, (_, i) => ({ title: `Slide ${i + 1}`, talking_points: [] }));
