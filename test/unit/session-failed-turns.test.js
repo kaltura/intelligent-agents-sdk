@@ -299,3 +299,20 @@ test('respondToTool refuses a non-number for a number field of a form, and keeps
   assert.deepEqual(await session.respondToTool('f1', { team_size: '7', note: 'abc' }), { ok: true });
   session.disconnect();
 });
+
+test('by voice, a silent reply that is then added to does not run the same call twice; saying it again does', async () => {
+  const { session, socket } = await connected();
+  const calls = [];
+  session.on('toolCall', (c) => calls.push(c.args.item));
+  const reply = (id, words, items) => {
+    start(socket, `${id}-transcript-${words}`);
+    for (const item of items) toolCall(socket, `${id}-transcript-${words}`, `add_item {"item": "${item}"}`);
+    end(socket, `${id}-transcript-${words}`);
+  };
+  reply('a1', 'Add apples.', ['apples']);
+  reply('a2', 'Add apples. And add pears.', ['apples', 'pears']);
+  assert.deepEqual(calls, ['apples', 'pears'], 'apples once');
+  reply('a3', 'Add apples. And add pears. And add pears.', ['apples', 'pears']);
+  assert.deepEqual(calls, ['apples', 'pears', 'apples', 'pears'], 'a repeated command runs again');
+  session.disconnect();
+});

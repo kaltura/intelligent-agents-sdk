@@ -259,3 +259,33 @@ test('a reply that failed is done: the next one is a new request', () => {
   r.advance(500); r.b.failed('b2');
   assert.equal(start(r, 'c3', false), true);
 });
+
+test('words added after a silent reply keep the calls already made; the same words again do not', () => {
+  const run = (first, second, between) => {
+    const b = new TurnBoundary({ now: () => 1000 });
+    b.start({ speechId: 'a1-' + first });
+    b.segment('a1-' + first, 'tool');
+    b.ended('a1-' + first);
+    between?.(b);
+    assert.equal(b.start({ speechId: 'a2-' + second }), true, 'a new request either way');
+    return b.keepCalls;
+  };
+  assert.equal(run('transcript-Add apples.', 'transcript-Add apples. And add pears.'), true);
+  assert.equal(run('transcript-Next slide.', 'transcript-Next slide. next slide'), false);
+  assert.equal(run('transcript-Next slide. Next slide.', 'transcript-Next slide. Next slide. Next slide.'), false);
+  assert.equal(run('transcript-次のスライド。', 'transcript-次のスライド。次のスライド。'), false);
+  assert.equal(run('transcript-りんごを追加。', 'transcript-りんごを追加。梨も。'), true);
+  assert.equal(run('transcript-Next slide.', 'transcript-Next slide.'), false, 'the same words sent again');
+  assert.equal(run('transcript-Next slide.', 'transcript-Show pricing.'), false, 'not the same request growing');
+  assert.equal(run('transcript-Add apples.', 'transcript-Add apples. And add pears.', (b) => b.sent()), false, 'the app sent it');
+  assert.equal(run('wake-up', 'transcript-wake up now'), false, 'no words to grow from');
+});
+
+test('only a silent reply keeps its calls: one that played out does not', () => {
+  const b = new TurnBoundary({ now: () => 1000 });
+  b.start({ speechId: 'a1-transcript-Add apples.' });
+  b.startedTalking();
+  b.finishedTalking();
+  b.start({ speechId: 'a2-transcript-Add apples. And add pears.' });
+  assert.equal(b.keepCalls, false);
+});

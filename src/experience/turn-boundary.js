@@ -22,9 +22,15 @@
  *    covers a reply that finished with no audio;
  *  - nothing has come for the previous reply for the quiet window ({@link TURN_QUIET_MS} by default, 20 s; the session option
  *    `turnQuietMs` changes it).
+ *
+ * One exception keeps the calls already made (`keepCalls`). After a silent reply, a spoken request can come back as the
+ * words so far plus new ones. That is a new request, but an identical tool call in it must not run again. When the added
+ * words only say again what was just said, the user repeated a command, and it does run.
  * Otherwise it CONTINUES the request: the previous reply was replaced before it finished (a second send a moment later,
  * a spoken request arriving in parts), or it was cut off by the user speaking on.
  */
+
+import { userWords } from './speech-id.js';
 
 /**
  * Default quiet window, in ms: how long a reply may stay silent before the next one is a new request. The parts of one
@@ -43,9 +49,23 @@ export const TURN_QUIET_MS = 20000;
  * @property {boolean} talking  Audio started.
  * @property {boolean} interrupted
  * @property {boolean} playedOut  Nothing more of it will play: audio finished uninterrupted, or there is none.
+ * @property {boolean} silent  It ended without any audio to play.
  * @property {boolean} replied  A segment arrived.
  * @property {boolean} speaks  It has something to say aloud.
  */
+
+/**
+ * Whether the words of reply `nextId` are the words of `prevId` with something new added. Punctuation, case and spacing
+ * do not count.
+ * @param {string|null} prevId @param {string|null} nextId
+ */
+function addsWords(prevId, nextId) {
+  const plain = (/** @type {string|null} */ id) => (userWords(id) ?? '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+  const before = plain(prevId);
+  const after = plain(nextId);
+  if (!before || !after.startsWith(before)) return false;
+  return !before.endsWith(after.slice(before.length));
+}
 
 /** One per session. */
 export class TurnBoundary {
@@ -55,6 +75,8 @@ export class TurnBoundary {
     this._quietMs = typeof o.quietMs === 'number' && o.quietMs >= 1000 ? o.quietMs : TURN_QUIET_MS;
     /** @type {PreviousReply|null} */ this._prev = null;
     /** @type {number|null} */ this._sentAt = null;
+    /** After `start()` returned `true`: keep the calls already made, so an identical call does not run again. */
+    this.keepCalls = false;
   }
 
   /** The SDK sent something the agent answers: typed text, the end of a tap-to-talk capture, a click on a rendered element. */
@@ -71,10 +93,13 @@ export class TurnBoundary {
     const id = typeof p.speechId === 'string' && p.speechId ? p.speechId : null;
     const prev = this._prev;
     if (prev && id !== null && prev.id === id) return false;
+    // After a silent reply the server can hand back the same spoken request with words added to it.
+    const sentSince = prev?.endedAt != null && this._sentAt !== null && this._sentAt >= prev.endedAt;
+    this.keepCalls = !!prev && prev.silent && !sentSince && p.isNewTurn !== true && at - prev.activityAt < this._quietMs && addsWords(prev.id, id);
     const fresh = p.isNewTurn === true || prev === null || prev.playedOut
       || (prev.endedAt !== null && this._sentAt !== null && this._sentAt >= prev.endedAt)
       || at - prev.activityAt >= this._quietMs;
-    this._prev = { id, activityAt: at, endedAt: null, talking: false, interrupted: false, playedOut: false, replied: false, speaks: false };
+    this._prev = { id, activityAt: at, endedAt: null, talking: false, interrupted: false, playedOut: false, silent: false, replied: false, speaks: false };
     return fresh;
   }
 
@@ -105,7 +130,7 @@ export class TurnBoundary {
     const prev = this._prev;
     if (!prev || speechId === undefined || prev.id !== speechId) return;
     prev.activityAt = prev.endedAt = this._now();
-    if (prev.replied && !prev.speaks && !prev.talking) prev.playedOut = true;
+    if (prev.replied && !prev.speaks && !prev.talking) prev.playedOut = prev.silent = true;
   }
 
   /** `stvStartedTalking`: the previous reply's audio began. */
@@ -120,6 +145,7 @@ export class TurnBoundary {
   finishedTalking() {
     const prev = this._prev;
     if (!prev || (!prev.talking && prev.endedAt === null)) return;   // the end of the reply before this one
+    if (!prev.talking) prev.silent = true;
     prev.activityAt = this._now();
     if (!prev.interrupted) prev.playedOut = true;
   }

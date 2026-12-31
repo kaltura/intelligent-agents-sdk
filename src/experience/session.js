@@ -3390,7 +3390,7 @@ export class KalturaAvatarSession extends Emitter {
       this._pendingFusedBlobs = []; this._turnDispatchedToolNames.clear();
       const isNewTurn = this._turnBoundary.start({ speechId: p?.speechId, isNewTurn: p?.isNewTurn });
       if (isNewTurn) {
-        this._firedToolCalls.clear();
+        if (!this._turnBoundary.keepCalls) this._firedToolCalls.clear();
         this._firedOAuthRequired.clear();
         this._turnToolSegCount = 0; this._toolSpiralSignaled = false;
         this._turnSawOutput = false;

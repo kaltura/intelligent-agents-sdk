@@ -10,6 +10,10 @@ const SERVER_LINE = /^[A-Za-z0-9]+-(?:wake-up|hangup-message|approved-permission
 /** Turns that typed text cannot interrupt (and is dropped during): the check-in and the goodbye. */
 const UNINTERRUPTIBLE = /^[A-Za-z0-9]+-(?:wake-up|hangup-message)$/;
 const OPENING = /^[A-Za-z0-9]+-approved-permissions$/;
+const USER_WORDS = /^[A-Za-z0-9]+-(?:transcript|tap-to-talk)-(.*)$/s;
+
+/** The user's words in the id of a reply to them, or `null`. @param {unknown} speechId @returns {string|null} */
+export function userWords(speechId) { return typeof speechId === 'string' ? USER_WORDS.exec(speechId)?.[1] ?? null : null; }
 
 /** One of the server's own lines. @param {unknown} speechId */
 export function isServerLine(speechId) { return typeof speechId === 'string' && SERVER_LINE.test(speechId); }
