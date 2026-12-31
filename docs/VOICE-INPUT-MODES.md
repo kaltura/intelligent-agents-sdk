@@ -70,6 +70,8 @@ A tap window that never closes (tab closed mid-recording, app crash, network dro
 4. Add the silence/max-duration/abandonment safeguards above; the SDK does not impose them for you.
 5. Update any UI copy that currently assumes continuous listening (e.g. a text-input placeholder like "...or just speak naturally"). That copy is wrong for a tap-to-talk agent and should describe the button instead.
 
+After `endTapToTalk()` the turn starts in under 1 s. When no speech was captured, it can take up to 6 s.
+
 ## Switching between avatar and chat mid-conversation
 
 `KalturaAgentSession` runs one conversation over either transport and switches between them with `switchMode('avatar' | 'chat')`. The thread, the `request_vars` context, and every `onToolCall` handler carry over automatically. One state machine:

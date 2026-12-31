@@ -107,10 +107,12 @@ export class Agents {
    * 429, 5xx, timeout or dropped connection. `intellect.id` is the intellect's
    * configId — no separate genieId is needed (the request body's `intellect`
    * only takes `intellectType`+`id`).
-   * `maxConversationLength` is seconds, 1 to 3600; out of range is a 400.
+   * `maxConversationLength` is seconds, 1 to 3600; out of range is a 400. Omit it
+   * and 1800 is stored.
+   * `description` is free text, up to 1000 characters.
    * `widgetConfig` is `{tips?, initialPage?:{title?, subtitle?, backgroundImageUrl?, initialQuestions?:[{text, answerType?:'markdown'|'flashcards'}]}, layouts?:{avatar?, chat?}, tapToTalk?}`
    * and `embedConfig` is `{theme?}`. Field rules: docs/api/build/avatar-and-agent.md.
-   * @param {object} body {displayName,intellect:{intellectType:'genie',id},avatarIds?,adminTags?,maxConversationLength?,widgetConfig?,embedConfig?,screenShare?:{enabled?:boolean,prompt?:string},asr?:AgentAsr}
+   * @param {object} body {displayName,intellect:{intellectType:'genie',id},description?,avatarIds?,adminTags?,maxConversationLength?,widgetConfig?,embedConfig?,screenShare?:{enabled?:boolean,prompt?:string},asr?:AgentAsr}
    * @param {string} ks
    * @param {{idempotencyKey?:string}} [opts]
    */
@@ -124,6 +126,9 @@ export class Agents {
    * Update an agent. WRITE — idempotent for a given body. `screenShare` is
    * `{enabled?, prompt?}`, the same as on {@link Agents#create}.
    * `asr` is `{language, provider}` (see {@link AgentAsr}), sent as-is.
+   * `intellect:{id}` switches the agent to another intellect. An unknown id throws
+   * `intellect_not_found` and changes nothing. `description: ''` clears the text.
+   * `maxConversationLength: null` keeps the stored value.
    * Sending `widgetConfig` or `embedConfig` replaces that whole object; omit it to keep it, `null` clears it.
    * @param {object} body {agentId,...} @param {string} ks
    */
