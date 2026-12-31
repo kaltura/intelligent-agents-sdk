@@ -577,6 +577,18 @@ test('intellectConfig.setModelConfiguration sends every MODEL_IDS entry verbatim
   }
 });
 
+test('intellectConfig.setModelConfiguration writes back the object a read returns: nulls left out, labels and type kept', async () => {
+  const { cfg, f } = mkMgmt([getDto(), updateEcho]);
+  const readBack = { model_id: null, provider: null, max_output_tokens: null, thinking_level: 'low', temperature: 0.2, labels: null, include_thoughts: false };
+  await cfg.setModelConfiguration(1481, /** @type {any} */ (readBack), ADMIN);
+  let sent = f.calls.find((c) => c.url.includes('/v1/intellect/update')).body;
+  assert.deepEqual(sent.model_configuration, { thinking_level: 'low', temperature: 0.2, include_thoughts: false });
+  f.calls.length = 0;
+  await cfg.setModelConfiguration(1481, /** @type {any} */ ({ type: 'llm', labels: { tier: 'a' }, model_id: 'claude-haiku-5-5' }), ADMIN);
+  sent = f.calls.find((c) => c.url.includes('/v1/intellect/update')).body;
+  assert.deepEqual(sent.model_configuration, { type: 'llm', labels: { tier: 'a' }, model_id: 'claude-haiku-5-5' });
+});
+
 test('intellectConfig.setModelConfiguration sends a model id that is not in MODEL_IDS', async () => {
   const { cfg, f } = mkMgmt([getDto(), updateEcho]);
   await cfg.setModelConfiguration(1481, { model_id: 'my-custom-model' }, ADMIN);
@@ -601,7 +613,6 @@ test('intellectConfig.setModelConfiguration rejects bad values BEFORE any networ
   await bad({ model_id: '' }, /model_id must be a non-empty string/);
   await bad({ model_id: '   ' }, /model_id must be a non-empty string/);
   await bad({ model_id: 42 }, /model_id must be a non-empty string/);
-  await bad({ model_id: null }, /model_id must be a non-empty string/);
   await bad({ max_output_tokens: 0 }, /max_output_tokens/);
   await bad({ max_output_tokens: 1.5 }, /max_output_tokens/);
   await bad({ thinking_level: 'xhigh' }, /thinking_level must be one of none\/minimal\/low\/medium\/high/);
@@ -615,7 +626,6 @@ test('intellectConfig.setModelConfiguration rejects bad values BEFORE any networ
   await bad({ provider: 'bogus' }, /provider must be one of vertex\/bedrock/);
   await bad({ provider: 'Vertex' }, /provider must be one of vertex\/bedrock/);
   await bad({ provider: '' }, /provider must be one of vertex\/bedrock/);
-  await bad({ provider: null }, /provider must be one of vertex\/bedrock/);
   await bad({ provider: 1 }, /provider must be one of vertex\/bedrock/);
   await bad({ provider: ['vertex'] }, /provider must be one of vertex\/bedrock/);
   await bad({ model_id: 'gemini-2.5-flash', provider: 'bogus' }, /provider/);
@@ -704,7 +714,24 @@ test('intellectConfig.setAvatarSummaryConfig writes a validated object; null cle
   assert.equal(sent.avatar_summary_config, null);
 });
 
-test('intellectConfig.setAvatarSummaryConfig rejects bad shapes and unknown template keys BEFORE any network', async () => {
+test('intellectConfig.setAvatarSummaryConfig sends a template with a variable that is not an analysis key, and warns', async () => {
+  const warnings = [];
+  const f = fakeFetch([getDto(), updateEcho]);
+  const m = new Management({ partnerId: PID, adminSecret: 'a'.repeat(32), fetch: f, logger: (level, msg) => warnings.push([level, msg]) });
+  const cfg = m.intellectConfig;
+  const template = '{{ summary }} VISITOR={{ visitor_name }} {{ visitor_name | upper }}';
+  await cfg.setAvatarSummaryConfig(1481, { template }, ADMIN);
+  assert.equal(f.calls.find((c) => c.url.includes('/v1/intellect/update')).body.avatar_summary_config.template, template);
+  const own = warnings.filter(([, msg]) => /setAvatarSummaryConfig/.test(msg));
+  assert.equal(own.length, 1);
+  assert.equal(own[0][0], 'warn');
+  assert.match(own[0][1], /"visitor_name", not an analysis key \(summary\).*whole summary/);
+  warnings.length = 0;
+  await cfg.setAvatarSummaryConfig(1481, { analysis: { overview: 'x' }, template: '{{ overview }}' }, ADMIN);
+  assert.deepEqual(warnings.filter(([, msg]) => /setAvatarSummaryConfig/.test(msg)), []);
+});
+
+test('intellectConfig.setAvatarSummaryConfig rejects bad shapes BEFORE any network', async () => {
   const { cfg, f } = mkMgmt([getDto()]);
   const bad = (config, re) => assert.rejects(() => cfg.setAvatarSummaryConfig(1481, /** @type {any} */ (config), ADMIN), (e) => e.code === 'bad_request' && (!re || re.test(e.detail)));
   await bad('text');
@@ -714,9 +741,6 @@ test('intellectConfig.setAvatarSummaryConfig rejects bad shapes and unknown temp
   await bad({ analysis: { overview: '' } }, /analysis/);
   await bad({ analysis: ['overview'] }, /analysis/);
   await bad({ template: '' }, /template/);
-  await bad({ template: '{{ overview }}' }, /overview/);
-  await bad({ analysis: { overview: 'x' }, template: '{{ overview }} {{ mood }}' }, /mood/);
-  await bad({ analysis: { overview: 'x' }, template: '{{ summary }}' }, /summary/);
   await bad({ extra: 1 }, /unknown key/i);
   assert.equal(f.calls.length, 0);
 });
@@ -727,7 +751,6 @@ test('intellectConfig.setAvatarSummaryConfig template check reads the identifier
   const template = '{{ overview | upper }} {{items|join(", ")}}';
   await cfg.setAvatarSummaryConfig(1481, { analysis, template }, ADMIN);
   assert.equal(f.calls.filter((c) => c.url.includes('/v1/intellect/update')).length, 1);
-  await assert.rejects(() => cfg.setAvatarSummaryConfig(1481, { analysis, template: '{{ mood | upper }}' }, ADMIN), (e) => e.code === 'bad_request' && /mood/.test(e.detail));
   const evil = `{{{{A${'0'.repeat(100_000)}`;
   const t0 = Date.now();
   await cfg.setAvatarSummaryConfig(1481, { analysis, template: evil }, ADMIN);

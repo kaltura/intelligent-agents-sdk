@@ -42,6 +42,7 @@ test('MODEL_IDS lists the known model ids (Claude Sonnet 5, Sonnet 4, Haiku us+e
     'eu.anthropic.claude-haiku-4-5-20251001-v1:0',
     'claude-sonnet-5',
     'claude-haiku-4-5',
+    'claude-haiku-5-5',
     'gemini-3-flash-preview',
     'gemini-2.5-flash',
     'gemini-3.1-flash-lite',

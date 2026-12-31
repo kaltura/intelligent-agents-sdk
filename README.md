@@ -1114,7 +1114,7 @@ await session.sendText('Look up open tickets for this account.');
 
 `setThreadStartTools` lists tool ids that run once at the start of every thread, before the first turn. Only `api` and `code` tools are supported. Pass `[]` to clear.
 
-`setAvatarSummaryConfig` shapes the summary written when an avatar session ends. `analysis` maps output keys to what the model should extract, `template` renders them (every `{{ key }}` must be an `analysis` key), `content_type` is one of `SUMMARY_CONTENT_TYPES`. The result is stored on the thread as a `summary` message. Pass `null` to return to the default one-paragraph summary.
+`setAvatarSummaryConfig` shapes the summary written when an avatar session ends. `analysis` maps output keys to what the model should extract, `template` renders them (it can also use a variable every session provides, and a missing variable fails the whole summary), `content_type` is one of `SUMMARY_CONTENT_TYPES`. The result is stored on the thread as a `summary` message. Pass `null` to return to the default one-paragraph summary.
 
 `intellectConfig.describe(configId, ks)` returns every writable field under `editable` (`null` when the server did not echo it) plus `capabilityNames`. Wire it directly to a settings UI.
 

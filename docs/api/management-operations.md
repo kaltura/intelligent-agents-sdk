@@ -82,7 +82,7 @@ Each validates client-side and throws `bad_request` before any network call. See
 
 [^1]: Use `api` and `code` tools here. An `api` tool with `wait_for_response:false` runs without waiting; every other thread-start tool is waited for. The result is not given to the model. A failing tool does not fail the conversation. A thread-start tool never appears as a `tool` segment in the stream.
 
-[^2]: `null` restores the defaults (`analysis: { summary }`, `template: '{{ summary }}'`, `content_type: 'text'`). Every `{{ key }}` in `template` must be an `analysis` key (or `summary` when `analysis` is unset). The SDK rejects a mismatch client-side. A template the server rejects returns 400 `bad_request`. The summary is skipped entirely when the thread has no human messages.
+[^2]: `null` restores the defaults (`analysis: { summary }`, `template: '{{ summary }}'`, `content_type: 'text'`). A `{{ key }}` in `template` is an `analysis` key (or `summary` when `analysis` is unset), or a variable every session provides, such as a request variable. The SDK warns about other names: a missing variable fails the whole summary. A template the server rejects returns 400 `bad_request`. The summary is skipped entirely when the thread has no human messages.
 
 ## Tools
 

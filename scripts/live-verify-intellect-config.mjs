@@ -114,6 +114,9 @@ try {
     temperature: 0.3,
   }, admin);
   check('5-set-model-configuration', modelConfig.applied === true, { applied: modelConfig.applied });
+  const readBack = /** @type {any} */ ((await kaltura.intellectConfig.describe(configId, admin)).editable.model_configuration);
+  const writtenBack = await kaltura.intellectConfig.setModelConfiguration(configId, readBack, admin);
+  check('5-write-back-the-read-model-configuration', writtenBack.applied === true && readBack.max_output_tokens === 512, { keys: Object.keys(readBack || {}) });
   const modelConfigClear = await kaltura.intellectConfig.setModelConfiguration(configId, null, admin);
   check('5-clear-model-configuration', modelConfigClear.applied === true, { applied: modelConfigClear.applied });
 
@@ -123,7 +126,7 @@ try {
   // Keep DOCUMENTED_TO_ANSWER in step with MODEL_IDS in src/management/intellect-config.js
   // and the model_configuration row in docs/api/build/intellect.md.
   const DOCUMENTED_TO_ANSWER = new Set([
-    'claude-sonnet-5', 'claude-haiku-4-5',
+    'claude-sonnet-5', 'claude-haiku-4-5', 'claude-haiku-5-5',
     'us.anthropic.claude-sonnet-5', 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
     'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.5-flash',
     'gemini-3.6-flash', 'gemini-3.7-flash', 'gemini-3.8-flash',

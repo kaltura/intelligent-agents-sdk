@@ -128,7 +128,7 @@ export const SKILL_MODES = Object.freeze(['adhoc', 'adhoc-save', 'preloaded']);
  * Claude region; the unprefixed `claude-*` names are provider-neutral; Gemini
  * ids are global. On the default production environment, one live turn
  * answered for `claude-sonnet-5`, `claude-haiku-4-5`,
- * `us.anthropic.claude-sonnet-5`, `us.anthropic.claude-haiku-4-5-20251001-v1:0`
+ * `claude-haiku-5-5`, `us.anthropic.claude-sonnet-5`, `us.anthropic.claude-haiku-4-5-20251001-v1:0`
  * and `gemini-3.1-flash-lite` to `gemini-3.8-flash`. These failed in the
  * live turn we ran: `gemini-3-flash-preview`, `gemini-2.5-flash`,
  * `us.anthropic.claude-sonnet-4-20250514-v1:0` and every `eu.` id. The failure
@@ -146,6 +146,7 @@ export const MODEL_IDS = Object.freeze([
   'eu.anthropic.claude-haiku-4-5-20251001-v1:0',
   'claude-sonnet-5',
   'claude-haiku-4-5',
+  'claude-haiku-5-5',
   'gemini-3-flash-preview',
   'gemini-2.5-flash',
   'gemini-3.1-flash-lite',
@@ -171,7 +172,8 @@ export const THINKING_LEVELS = Object.freeze(['none', 'minimal', 'low', 'medium'
  */
 export const SUMMARY_CONTENT_TYPES = Object.freeze(['text', 'html', 'html_with_js']);
 
-const MODEL_CONFIGURATION_KEYS = Object.freeze(['model_id', 'max_output_tokens', 'thinking_level', 'include_thoughts', 'temperature', 'provider']);
+// `labels` and `type` come back on a read and pass through unchanged.
+const MODEL_CONFIGURATION_KEYS = Object.freeze(['model_id', 'max_output_tokens', 'thinking_level', 'include_thoughts', 'temperature', 'provider', 'labels', 'type']);
 const MODEL_PROVIDERS = Object.freeze(['vertex', 'bedrock']);
 const AVATAR_SUMMARY_CONFIG_KEYS = Object.freeze(['prompt', 'analysis', 'template', 'content_type']);
 const IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
@@ -459,7 +461,9 @@ export class IntellectConfig {
    * `include_thoughts` a boolean, `max_output_tokens` a positive integer,
    * `temperature` a number in [0, 1] (replies can still differ at `0`, so do not rely on it for
    * repeatable output), `provider` `'vertex'` or `'bedrock'` (the
-   * cloud that serves the model). Unknown keys are rejected.
+   * cloud that serves the model). Unknown keys are rejected. You can write back
+   * the object you read: `labels` and `type` are passed through, and keys set
+   * to `null` are left out.
    * With the `avatar_show_content` capability on, unset `thinking_level`
    * defaults to `low` and unset `max_output_tokens` to 4096.
    * WRITE, idempotent.
@@ -480,6 +484,7 @@ export class IntellectConfig {
           throw bad(`intellectConfig.setModelConfiguration: unknown key "${k}". Allowed: ${MODEL_CONFIGURATION_KEYS.join(', ')}.`);
         }
       }
+      config = Object.fromEntries(Object.entries(config).filter(([, v]) => v !== null));
       if (config.model_id !== undefined && (typeof config.model_id !== 'string' || !config.model_id.trim())) {
         throw bad(`intellectConfig.setModelConfiguration: model_id must be a non-empty string, got ${JSON.stringify(config.model_id)}. Known ids are in MODEL_IDS.`);
       }
@@ -545,9 +550,11 @@ export class IntellectConfig {
    * `content_type: 'text'`). `prompt` adds rules for the summary model;
    * `analysis` maps output keys to descriptions; `template` is a template over the
    * `analysis` keys; `content_type` is one of {@link SUMMARY_CONTENT_TYPES}.
-   * Every `{{ key }}` in `template` must be an `analysis` key (or `summary` when
-   * `analysis` is unset). A template the server rejects returns 400
-   * `bad_request`. The summary reaches the client as a `summary` message
+   * A `{{ key }}` in `template` is an `analysis` key (or `summary` when
+   * `analysis` is unset), or a variable that every session provides, such as a
+   * request variable. For any other name the SDK logs a warning and sends the
+   * template: in a session without that variable the whole summary fails. A
+   * template the server rejects returns 400 `bad_request`. The summary reaches the client as a `summary` message
    * and is skipped when the thread has no human messages. WRITE, idempotent.
    * @param {number} configId
    * @param {{prompt?:string, analysis?:Record<string,string>, template?:string, content_type?:'text'|'html'|'html_with_js'}|null} config
@@ -589,10 +596,9 @@ export class IntellectConfig {
         if (typeof config.template !== 'string' || !config.template.trim()) {
           throw bad('intellectConfig.setAvatarSummaryConfig: template must be a non-empty Jinja2 string when present.');
         }
-        for (const name of templateVars(config.template)) {
-          if (!analysisKeys.includes(name)) {
-            throw bad(`intellectConfig.setAvatarSummaryConfig: template references "${name}" which is not an analysis key (${analysisKeys.join(', ')}).`);
-          }
+        const extra = [...new Set(templateVars(config.template).filter((name) => !analysisKeys.includes(name)))];
+        if (extra.length) {
+          this._.warn(`intellectConfig.setAvatarSummaryConfig: template references ${extra.map((n) => `"${n}"`).join(', ')}, not an analysis key (${analysisKeys.join(', ')}). Make sure every session provides it: a missing variable breaks the whole summary.`);
         }
       }
     }
