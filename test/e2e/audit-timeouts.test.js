@@ -5,6 +5,7 @@ import { KalturaError } from '../../src/core/errors.js';
 import { FakeSocket, scriptHappyPath } from '../fakes/socket.js';
 import { FakeRTCPeerConnection, FakeVideoEl, fakeGetUserMedia, FakeMediaStreamCtor } from '../fakes/rtc.js';
 import { fakeWhepFetch } from '../fakes/whep.js';
+import '../fakes/offline-websocket.js';
 
 const CONV_KS = 'djJ8' + Buffer.from('v2|123|geniegpcid:1222').toString('base64url');
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));

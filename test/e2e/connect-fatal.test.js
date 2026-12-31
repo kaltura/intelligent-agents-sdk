@@ -8,6 +8,7 @@ import { FakeSocket, scriptHappyPath } from '../fakes/socket.js';
 import { FakeRTCPeerConnection, FakeVideoEl, fakeGetUserMedia, FakeMediaStreamCtor } from '../fakes/rtc.js';
 import { fakeWhepFetch } from '../fakes/whep.js';
 import { newAvatarSession as newSession, asrPeer } from '../fakes/avatar-session.js';
+import '../fakes/offline-websocket.js';
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const SHORT = { serverConnect: 2000, joinRoom: 2000, joinComplete: 2000, asr: 2000 };
