@@ -112,7 +112,7 @@
   "homepage": "https://github.com/kaltura/intelligent-agents-sdk#readme",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "axe-core": "^4.13.0",
+    "axe-core": "^4.14.1",
     "eslint": "^10.9.0",
     "jsdom": "^29.0.0",
     "madge": "^8.0.0",
