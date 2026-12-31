@@ -134,7 +134,7 @@ For durable, structured access, forward the values yourself. Bridge the submitte
 
 Intellects that use custom `tool_ids` need `kaltura_genie_experiences` off. See [EXTERNAL-API-INTEGRATIONS.md § Don't skip `kaltura_genie_experiences: 'off'`](EXTERNAL-API-INTEGRATIONS.md#dont-skip-kaltura_genie_experiences-off).
 
-**That setting does not affect `user_properties_forms`.** The two are independent. `kaltura_genie_experiences` governs the widget families like flashcards, summarization, followups, sources and content galleries. `user_properties_forms` is its own config field. With experiences off, your forms still arrive.
+**That setting does not affect forms.** `kaltura_genie_experiences` covers the widget families like flashcards, summarization, followups, sources and content galleries. Forms are set on their own.
 
 ## Related docs
 
