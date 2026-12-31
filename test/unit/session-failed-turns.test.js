@@ -208,3 +208,24 @@ test('an error segment ends the turn with turnFailed, once, and no other warning
   assert.equal(session.responsePending, false);
   session.disconnect();
 });
+
+test('an exact repeat of generatingSpeech is reported once', async () => {
+  const { session, socket } = await connected();
+  const seen = events(session, 'transcript');
+  const say = (speechId, text) => socket.server('generatingSpeech', { speechId, text });
+  say('s1', 'Hello there.'); say('s1', 'Hello there.'); say('s1', ' More.'); say('s2', ' More.');
+  assert.deepEqual(seen.map(([, t]) => [t.speechId, t.text]), [['s1', 'Hello there.'], ['s1', ' More.'], ['s2', ' More.']]);
+  session.disconnect();
+});
+
+test('the stop event of a spoken opening carries its text, although the server sends none', async () => {
+  const { session, socket } = await connected();
+  const stops = events(session, 'avatarStopTalking');
+  const opening = 'ab12-approved-permissions';
+  const say = (speechId, text) => socket.server('generatingSpeech', { speechId, text });
+  say(opening, 'Hi. '); say(opening, 'Ask me anything.'); talk(socket, '');
+  say(opening, 'Never played.'); socket.server('stvFinishedTalking', { agentContent: '' });
+  say('s1', 'A reply.'); talk(socket, '');
+  assert.deepEqual(stops.map(([, p]) => p.text), ['Hi. Ask me anything.', '', '']);
+  session.disconnect();
+});

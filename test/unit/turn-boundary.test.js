@@ -221,3 +221,41 @@ test('quietMs sets the window; a missing, low or invalid value falls back to the
     assert.equal(at({ quietMs }, TURN_QUIET_MS), true, `${quietMs}: default window`);
   }
 });
+
+test('a reply with nothing to say is done when it ends, so a command repeated by voice is a new request', () => {
+  const r = rig();
+  start(r, 'a1');
+  r.advance(800); r.b.segment('a1', 'tool'); r.b.segment('a1', 'text');
+  r.advance(100); r.b.ended('a1');
+  r.advance(5000);
+  assert.equal(start(r, 'b2', false), true, 'no send, no audio, server says false');
+});
+
+test('a reply that has speech is not done when it ends: it is continued until it plays', () => {
+  for (const say of [(r) => r.b.segment('a1', 'avatar'), (r) => r.b.speech('a1')]) {
+    const r = rig();
+    start(r, 'a1');
+    r.advance(500); say(r); r.b.segment('a1', 'text');
+    r.advance(100); r.b.ended('a1');
+    r.advance(100);
+    assert.equal(start(r, 'b2', false), false);
+  }
+});
+
+test('speech that ends without ever starting closes a finished reply', () => {
+  const r = rig();
+  start(r, 'a1');
+  r.advance(500); r.b.speech('a1'); r.b.ended('a1');
+  r.advance(100); r.b.finishedTalking();
+  r.advance(3000);
+  assert.equal(start(r, 'b2', false), true);
+});
+
+test('a reply that failed is done: the next one is a new request', () => {
+  const r = rig();
+  start(r, 'a1');
+  r.advance(500); r.b.failed('zz');
+  assert.equal(start(r, 'b2', false), false, 'another reply failed, not this one');
+  r.advance(500); r.b.failed('b2');
+  assert.equal(start(r, 'c3', false), true);
+});

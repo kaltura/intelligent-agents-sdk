@@ -20,7 +20,7 @@ const pick = (r, xs) => xs[Math.floor(r() * xs.length)];
 
 /**
  * The rule, from the log of everything that happened since the last reset. Not the class's code.
- * @param {{t:number, op:string, id?:string|null, isNewTurn?:boolean}[]} log  Events in order, ending with the start being decided.
+ * @param {{t:number, op:string, id?:string|null, isNewTurn?:boolean, type?:string}[]} log  Events in order, ending with the start being decided.
  */
 function decide(log) {
   const cur = log[log.length - 1];
@@ -31,14 +31,22 @@ function decide(log) {
   if (cur.isNewTurn === true) return true;
   const since = earlier.slice(earlier.lastIndexOf(lastStart) + 1);
   const mine = since.filter((e) => e.id === undefined || e.id === lastStart.id);
-  const ended = mine.find((e) => e.op === 'ended' && e.id === lastStart.id);
-  // Played out: the audio ended after it began, and nothing had interrupted it by then. A later interrupt changes nothing.
-  const playedOut = since.some((e, i) => e.op === 'finished' && since.slice(0, i).some((x) => x.op === 'talking') && !since.slice(0, i).some((x) => x.op === 'interrupted'));
+  const ended = mine.filter((e) => e.op === 'ended' && e.id === lastStart.id).at(-1);
+  const before = (i, test) => since.slice(0, i).some(test);
+  const own = (x) => x.id === lastStart.id;
+  // The end of audio names no reply: it counts once this reply's audio began or its generation ended.
+  const counts = (i) => before(i, (x) => x.op === 'talking' || (x.op === 'ended' && own(x)));
+  // Played out: the audio ended and nothing had interrupted it by then (a later interrupt changes nothing), or there is
+  // nothing to play (segments, none spoken, at the end of generation), or the reply failed.
+  const speaks = (x) => own(x) && (x.op === 'speech' || (x.op === 'segment' && x.type === 'avatar'));
+  const playedOut = since.some((e, i) => (e.op === 'finished' && counts(i) && !before(i, (x) => x.op === 'interrupted'))
+    || (e.op === 'ended' && own(e) && before(i, (x) => x.op === 'segment' && own(x)) && !before(i, speaks) && !before(i, (x) => x.op === 'talking'))
+    || (e.op === 'failed' && own(e)));
   if (playedOut) return true;
   const lastSend = [...earlier].reverse().find((e) => e.op === 'sent');
   if (ended && lastSend && lastSend.t >= ended.t) return true;
-  // A frame of the previous reply refreshes it. The end of audio counts only once audio began, and it names no reply.
-  const alive = since.filter((e, i) => (['activity', 'ended', 'talking', 'interrupted'].includes(e.op) || (e.op === 'finished' && since.slice(0, i).some((x) => x.op === 'talking'))) && (e.id === undefined || e.id === lastStart.id));
+  // A frame of the previous reply refreshes it.
+  const alive = since.filter((e, i) => (['activity', 'speech', 'ended', 'talking', 'interrupted'].includes(e.op) || (e.op === 'finished' && counts(i))) && (e.id === undefined || e.id === lastStart.id));
   const lastActivity = Math.max(lastStart.t, ...alive.map((e) => e.t));
   return cur.t - lastActivity >= TURN_QUIET_MS;
 }
@@ -53,7 +61,7 @@ test('TurnBoundary agrees with an independent model of the rule on 400 random se
     const ids = ['a', 'b', 'c', 'd', 'e'];
     for (let i = 0; i < 120; i++) {
       t += pick(r, [0, 0, 5, 200, 900, 2500, 7000, TURN_QUIET_MS - 100, TURN_QUIET_MS, TURN_QUIET_MS + 100, 40000]);
-      const op = pick(r, ['start', 'start', 'activity', 'ended', 'talking', 'finished', 'interrupted', 'sent', 'reset', 'start']);
+      const op = pick(r, ['start', 'start', 'activity', 'ended', 'talking', 'finished', 'interrupted', 'sent', 'reset', 'start', 'segment', 'speech', 'failed']);
       const id = pick(r, ids);
       if (op === 'start') {
         const isNewTurn = pick(r, [true, false, undefined]);
@@ -72,6 +80,9 @@ test('TurnBoundary agrees with an independent model of the rule on 400 random se
       else if (op === 'finished') { b.finishedTalking(); log.push({ t, op }); }
       else if (op === 'interrupted') { b.interrupted(); log.push({ t, op }); }
       else if (op === 'sent') { b.sent(); log.push({ t, op }); }
+      else if (op === 'segment') { const type = pick(r, ['text', 'tool', 'avatar']); b.segment(id, type); log.push({ t, op, id, type }); }
+      else if (op === 'speech') { b.speech(id); log.push({ t, op, id }); }
+      else if (op === 'failed') { b.failed(id); log.push({ t, op, id }); }
       else { b.reset(); log = []; }
     }
   }
@@ -106,7 +117,7 @@ test('TurnBoundary properties that hold for any input', () => {
       else if (op === 'interrupted') b.interrupted();
       else b.sent();
       assert.ok(Object.keys(b).length <= 4, 'a fixed number of fields');
-      assert.ok(b._prev === null || Object.keys(b._prev).length === 6, 'one record for the previous reply, nothing accumulates');
+      assert.ok(b._prev === null || Object.keys(b._prev).length === 8, 'one record for the previous reply, nothing accumulates');
     }
   }
 });

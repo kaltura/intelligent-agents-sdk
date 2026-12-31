@@ -16,6 +16,8 @@
  *  - the server says `isNewTurn: true`;
  *  - there is no previous reply;
  *  - the previous reply played to its end without being interrupted (`stvFinishedTalking`);
+ *  - the previous reply ended with nothing to say (text or tool segments only), or its speech ended without ever
+ *    starting: no audio follows, so a command the user then repeats by voice must run again;
  *  - the previous reply ended (`agent_end_turn`) and the user sent something after it (typed text, a tap or a click), which
  *    covers a reply that finished with no audio;
  *  - nothing has come for the previous reply for the quiet window ({@link TURN_QUIET_MS} by default, 20 s; the session option
@@ -40,7 +42,9 @@ export const TURN_QUIET_MS = 20000;
  * @property {number|null} endedAt  `agent_end_turn`.
  * @property {boolean} talking  Audio started.
  * @property {boolean} interrupted
- * @property {boolean} playedOut  Audio started, finished, and nothing interrupted it.
+ * @property {boolean} playedOut  Nothing more of it will play: audio finished uninterrupted, or there is none.
+ * @property {boolean} replied  A segment arrived.
+ * @property {boolean} speaks  It has something to say aloud.
  */
 
 /** One per session. */
@@ -70,7 +74,7 @@ export class TurnBoundary {
     const fresh = p.isNewTurn === true || prev === null || prev.playedOut
       || (prev.endedAt !== null && this._sentAt !== null && this._sentAt >= prev.endedAt)
       || at - prev.activityAt >= this._quietMs;
-    this._prev = { id, activityAt: at, endedAt: null, talking: false, interrupted: false, playedOut: false };
+    this._prev = { id, activityAt: at, endedAt: null, talking: false, interrupted: false, playedOut: false, replied: false, speaks: false };
     return fresh;
   }
 
@@ -80,11 +84,28 @@ export class TurnBoundary {
     if (prev && speechId !== undefined && prev.id === speechId) prev.activityAt = this._now();
   }
 
+  /** A reply segment. Only `avatar` and `avatar-filler` segments are spoken. @param {string|undefined} speechId @param {string|undefined} type */
+  segment(speechId, type) {
+    const prev = this._prev;
+    if (!prev || speechId === undefined || prev.id !== speechId) return;
+    prev.replied = true;
+    if (type === 'avatar' || type === 'avatar-filler') prev.speaks = true;
+  }
+
+  /** `generatingSpeech` or a caption chunk: the reply has speech. @param {string|undefined} speechId */
+  speech(speechId) {
+    const prev = this._prev;
+    if (!prev || speechId === undefined || prev.id !== speechId) return;
+    prev.speaks = true;
+    prev.activityAt = this._now();
+  }
+
   /** `agent_end_turn`: the reply finished generating. @param {string|undefined} speechId */
   ended(speechId) {
     const prev = this._prev;
     if (!prev || speechId === undefined || prev.id !== speechId) return;
     prev.activityAt = prev.endedAt = this._now();
+    if (prev.replied && !prev.speaks && !prev.talking) prev.playedOut = true;
   }
 
   /** `stvStartedTalking`: the previous reply's audio began. */
@@ -98,7 +119,7 @@ export class TurnBoundary {
   /** `stvFinishedTalking`: the audio ended. It played out unless the user cut it off. */
   finishedTalking() {
     const prev = this._prev;
-    if (!prev || !prev.talking) return;
+    if (!prev || (!prev.talking && prev.endedAt === null)) return;   // the end of the reply before this one
     prev.activityAt = this._now();
     if (!prev.interrupted) prev.playedOut = true;
   }

@@ -538,6 +538,8 @@ export class KalturaAvatarSession extends Emitter {
     /** @type {{id:string|null}|null} */ this._tapReply = null;
     /** @type {any} */ this._tapReplyTimer = null;
     /** @type {string|null} */ this._failedSpeechId = null;   // one turnFailed per reply
+    this._lastSpeechLine = '';   // the last generatingSpeech, to drop an exact repeat
+    this._openingLine = '';      // the spoken opening's text, for its avatarStopTalking
     // True while the scripted opening turn carrying SILENT_OPENING is playing. Its
     // stvFinishedTalking has no speechId and an empty agentContent, so the stop event
     // is labelled from what the turn's own generatingSpeech/stvSpeechChunk carried.
@@ -3287,6 +3289,7 @@ export class KalturaAvatarSession extends Emitter {
     socket.on('agent_raw_text', async (p) => {
       this._turnBoundary.activity(p.speechId);
       let d; try { d = JSON.parse(p.delta); } catch { d = { type: 'text', content: p.delta }; }
+      this._turnBoundary.segment(p?.speechId, d?.type);
       if (d && typeof d.content === 'string') d.content = clampInbound(d.content);
       if (d && d.threadId && !this._threadId) { this._threadId = d.threadId; this._completer.noteThreadId(this._threadId); }
       // The parsed delta never carries speechId (WIRE-PROTOCOL §4e's extra keys are
@@ -3390,7 +3393,11 @@ export class KalturaAvatarSession extends Emitter {
     socket.on('agent_end_turn', (p) => { if (this._tapReply && this._tapReply.id === p?.speechId) this._armTapReplyTimer(TAP_REPLY_END_GRACE_MS); this._turnBoundary.ended(p?.speechId); this._settleResponsePending(); this._checkEmptyTurn(); this.emit('turnEnd', { speechId: p?.speechId, turnId: p?.turnId }); });
     socket.on('stvFinishedGenerating', (p) => { this._turnBoundary.activity(p?.speechId); this._settleResponsePending(); this._checkEmptyTurn(); this._turnMonitor.finishedGenerating(p?.speechId); this.emit('turnEnd', { speechId: p?.speechId }); });
     socket.on('generatingSpeech', (p) => {
-      this._turnBoundary.activity(p?.speechId);
+      // The same line can arrive twice. Report it once.
+      const line = `${p?.speechId}\n${p?.text}`;
+      const repeat = !!p?.speechId && line === this._lastSpeechLine;
+      this._lastSpeechLine = line;
+      this._turnBoundary.speech(p?.speechId);
       if (p?.speechId) { this._tracker.beginUtterance(p.speechId); this._replySpeechId = p.speechId; }
       // The server's own check-in ("are you still there?") and goodbye turns cannot be
       // interrupted and drop any text sent during them — hold speak() until they end.
@@ -3398,12 +3405,16 @@ export class KalturaAvatarSession extends Emitter {
       if (isUninterruptibleSpeechId(p?.speechId)) { this._uninterruptibleTurn = true; this._turnMonitor.quiet(); }
       const label = openingText(p?.speechId, p?.text);
       if (label) { this._silentOpening = true; this._turnMonitor.quiet(); }
+      if (repeat) return;
+      // The stop event of a spoken opening carries no text: keep what was generated for it.
+      if (!label && isOpeningSpeechId(p?.speechId)) this._openingLine += p?.text || '';
+      else if (!isOpeningSpeechId(p?.speechId)) this._openingLine = '';
       this.emit('transcript', { text: label ?? clampInbound(p?.text || ''), type: 'final', speechId: p?.speechId, words: [] });
     });
 
     // Captions (authoritative).
     socket.on('stvSpeechChunk', (p) => {
-      this._turnBoundary.activity(p?.speechId);
+      this._turnBoundary.speech(p?.speechId);
       const label = openingText(p?.speechId, p?.text);
       if (label) { this._silentOpening = true; this._turnMonitor.quiet(); }
       else this._turnMonitor.speechChunk();
@@ -3424,9 +3435,11 @@ export class KalturaAvatarSession extends Emitter {
       if (this._tapReply && !this._uninterruptibleTurn && (this._tapReply.id !== null || !p?.agentContent)) this._dropTapReply();
       // An empty finish says nothing more is coming: an empty tap, or a reply with no audio.
       if (!p?.agentContent) { this._clearBrainWatchdog(); this._settleResponsePending(); }
+      const said = p?.agentContent || (this.speaking ? this._openingLine : '');
+      this._openingLine = '';
       this.speaking = false; this._endUninterruptibleTurn(); this._tracker.finishUtterance(); this._completer.touch();
       const silent = this._silentOpening; this._silentOpening = false;
-      this.emit('avatarStopTalking', { text: silent ? SILENT_OPENING_LABEL : clampInbound(p?.agentContent) });
+      this.emit('avatarStopTalking', { text: silent ? SILENT_OPENING_LABEL : clampInbound(said) });
     });
     socket.on('agentInterrupted', () => { this._turnBoundary.interrupted(); this._turnMonitor.quiet(); this.speaking = false; this._silentOpening = false; this._endUninterruptibleTurn(); this._settleResponsePending(); this._turnSawOutput = true; this.emit('interrupted', {}); });
     socket.on('userStartedTalking', () => { this._clearBrainWatchdog(); this._touchActivity(); this._turnMonitor.userStartedTalking(); this.emit('userStartedTalking', {}); });
@@ -4129,6 +4142,8 @@ export class KalturaAvatarSession extends Emitter {
     this._dropTapReply();
     this._uninterruptibleTurn = false;
     this._silentOpening = false;
+    this._openingLine = '';
+    this._lastSpeechLine = '';
     this.speaking = false;
     this._turnMonitor.reset(); this._turnBoundary.reset();
     this._clearBrainWatchdog();

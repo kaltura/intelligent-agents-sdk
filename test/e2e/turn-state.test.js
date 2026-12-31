@@ -118,12 +118,26 @@ test('the server saying isNewTurn true is believed, even for a reply that is sti
   await done();
 });
 
+test('a command repeated by voice after a silent reply fires again', async () => {
+  const { session, socket, starts, advance, done } = await live();
+  const fired = [];
+  session.onToolCall('next_slide', (a) => fired.push(a));
+  begin(socket, id('a1'), false); advance(600); call(socket, id('a1')); advance(800); finish(socket, id('a1'));   // tool only: nothing to play
+  advance(5000); begin(socket, id('b2'), false); advance(600); call(socket, id('b2'));
+  assert.equal(fired.length, 2);
+  assert.deepEqual(starts.map((s) => s.isNewTurn), [true, true]);
+  await done();
+});
+
+/** The end of a reply whose speech never starts. */
+const unplayed = (socket, speechId) => { socket.server('generatingSpeech', { speechId, text: 'Done.' }); finish(socket, speechId); };
+
 test('a reply that ended with no audio is continued for a short while, and is a new request after the quiet window', async () => {
   const { session, socket, starts, advance, done } = await live();
   const fired = [];
   session.onToolCall('next_slide', (a) => fired.push(a));
-  begin(socket, id('a1'), false); advance(600); call(socket, id('a1')); advance(800); finish(socket, id('a1'));
-  advance(TURN_QUIET_MS - 100); begin(socket, id('b2'), false); advance(600); call(socket, id('b2')); advance(800); finish(socket, id('b2'));
+  begin(socket, id('a1'), false); advance(600); call(socket, id('a1')); advance(800); unplayed(socket, id('a1'));
+  advance(TURN_QUIET_MS - 100); begin(socket, id('b2'), false); advance(600); call(socket, id('b2')); advance(800); unplayed(socket, id('b2'));
   assert.equal(fired.length, 1, 'inside the window: the next part of one request');
   advance(TURN_QUIET_MS + 100); begin(socket, id('c3'), false); advance(600); call(socket, id('c3'));
   assert.equal(fired.length, 2, 'after the window: the user spoke again');
@@ -135,8 +149,8 @@ test('turnQuietMs on the session sets the quiet window', async () => {
   const { session, socket, starts, advance, done } = await live({ turnQuietMs: 4000 });
   const fired = [];
   session.onToolCall('next_slide', (a) => fired.push(a));
-  begin(socket, id('a1'), false); advance(600); call(socket, id('a1')); advance(800); finish(socket, id('a1'));
-  advance(3000); begin(socket, id('b2'), false); advance(600); call(socket, id('b2')); advance(800); finish(socket, id('b2'));
+  begin(socket, id('a1'), false); advance(600); call(socket, id('a1')); advance(800); unplayed(socket, id('a1'));
+  advance(3000); begin(socket, id('b2'), false); advance(600); call(socket, id('b2')); advance(800); unplayed(socket, id('b2'));
   advance(4000); begin(socket, id('c3'), false); advance(600); call(socket, id('c3'));
   assert.deepEqual(starts.map((s) => s.isNewTurn), [true, false, true], 'a 3 s quiet continues, a 4 s quiet starts a new request');
   assert.equal(fired.length, 2);
