@@ -125,7 +125,7 @@ test('provision({ openingPhrase }) wins over the generated profile phrase and re
   assert.ok(!('openingPhrase' in avatarBody(f)));
 });
 
-test('provision with a silent opening skips a Cartesia preset voice; a spoken opening keeps the first voice', async () => {
+test('provision picks the first preset voice, whatever its provider, with a silent or a spoken opening', async () => {
   const voices = [{ itemId: 'v-cartesia', attributes: { voice: { ttsProvider: 'Cartesia' } } }, { itemId: 'v-eleven', attributes: { voice: { ttsProvider: 'elevenLabs' } } }];
   const withVoices = () => fakeFetch([
     { match: '/application/generateAgentProfile', respond: () => ({ body: { name: 'YogaBot', openingPhrase: 'Namaste!' } }) },
@@ -136,7 +136,7 @@ test('provision with a silent opening skips a Cartesia preset voice; a spoken op
     { match: '/avatar/create', respond: () => ({ body: { id: '6a07d63d8ccd85cbfafc5416' } }) },
     { match: '/application/resolveWidgetId', respond: () => ({ body: { widgetId: '1_v1mj1kxb' } }) },
   ]);
-  for (const [openingPhrase, expected] of [[SILENT_OPENING, 'v-eleven'], ['Welcome!', 'v-cartesia']]) {
+  for (const [openingPhrase, expected] of [[SILENT_OPENING, 'v-cartesia'], ['Welcome!', 'v-cartesia']]) {
     const f = withVoices();
     const m = new Management({ partnerId: 7654321, adminSecret: 'a'.repeat(32), fetch: f });
     await m.provision({ brief: 'x', ks: ADMIN_KS, openingPhrase });

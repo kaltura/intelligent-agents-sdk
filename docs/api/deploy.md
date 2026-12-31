@@ -41,6 +41,8 @@ Response:
 | `turnServerUrl` | TURN host |
 | `avatars[]` | `[{id, previewImageUrl, loadingVideoUrl}]`. Asset URLs for the avatar preview and loading video. They are not the rendered composite that the live WHEP stream shows |
 | `widgetConfig` / `embedConfig` | Optional, present only when the widget was configured with them |
+| `agentDescription` | Optional. The agent's `description`, when it has one |
+| `agentIdentifiesAs` | Optional. The intellect's `name` prompt. Absent when there is none. It can lag a rename by 5 minutes |
 
 The admin secret never touches the browser. `appInit` derives the agent from the widget KS.
 
@@ -80,3 +82,15 @@ Optional `./experience` plugins layer on top of that same session:
 - KAVA (Kaltura Video Analytics) reporting
 
 All of them are documented in [README.md](../../README.md#experience) alongside their runnable `examples/*.html` demos, not here. This reference covers the server-side Management API surface only.
+
+## Session time limits
+
+| When | What happens |
+|---|---|
+| The session is approved: at `connect()`, or at `acknowledgeDisclosure()` with `requireDisclosureAck` | The clock starts. The limit is the agent's `maxConversationLength` |
+| 10 seconds before the limit | `timeWarning` with `{remainingTime: 10}` |
+| At the limit | `timeExpired`, then `ended` |
+| The session is not approved within 60 seconds of joining | The session ends |
+| Tap-to-talk and no taps for about 2 minutes | The agent asks "Are you still there?". The session stays open |
+
+Pausing has its own window: [PAUSE-RESUME-RECIPE.md](../PAUSE-RESUME-RECIPE.md).

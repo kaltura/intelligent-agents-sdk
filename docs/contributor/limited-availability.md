@@ -69,7 +69,7 @@ for await (const seg of kaltura.conversations.stream({ userMessage, capabilities
 |---|---|---|
 | `enabled` | boolean | |
 | `intensity` | number | Finite, 0 to 1 |
-| `allowed` | string[] | Non-empty strings, no repeats. `[]` clears the list |
+| `allowed` | string[] | `angry`, `disgust`, `fear`, `happy`, `neutral`, `sad`, `surprise`. No repeats. `[]` clears the list |
 
 Rules:
 

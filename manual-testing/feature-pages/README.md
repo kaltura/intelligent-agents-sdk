@@ -18,7 +18,7 @@ It creates one agent, prints an `Open:` URL and waits. Ctrl+C, or the time limit
 | Page | What you see |
 |---|---|
 | `connect-errors` | A refused connect shows `code` `unsupported_client` and the server's reason in `serverCode`. Two form-value calls print the one-time notice once |
-| `side-question` | A question asked without saving leaves the thread's message count unchanged. Continuing from a saved answer makes a new thread and leaves the source alone |
+| `side-question` | A side question asked on a fork, which is then deleted, leaves the thread's message count unchanged. Continuing from a saved answer makes a new thread and leaves the source alone |
 | `catalog-scope` | A custom visual with an agent scope is listed for that scope only. Move it, clear it, and the lists change |
 | `variables` | The agent's system and custom `{{variables}}` |
 | `request-vars` | A `sys__` key is refused before any network call. A custom key reaches the agent |

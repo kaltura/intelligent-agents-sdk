@@ -12,12 +12,13 @@
  *   3  threads.rename       — title change persists on a follow-up get
  *   4  threads.transcript   — flattened human:/ai: transcript contains the turn
  *   5  messages.list        — filtered to this thread, contains the message
- *   5b conversations add_message_in_db:false — a side question on the thread leaves the
- *                           message count unchanged and returns the given thread id; the returned
- *                           message id (and, without a thread, the thread id) real-404s
+ *   5b conversations add_message_in_db:false — with an admin-session token, a side question on
+ *                           the thread leaves the message count unchanged and returns the given thread
+ *                           id; the returned message id (and, without a thread, the thread id)
+ *                           real-404s. With a user token the turn is stored
  *   5c conversations shared_message_id — forks a new thread from the message, source
- *                           thread unchanged, reply uses the seeded context; an id the token
- *                           cannot fork (the unsaved turn's id) throws empty_reply
+ *                           thread unchanged, reply uses the seeded context; an id that does not
+ *                           exist (the unsaved turn's id) throws empty_reply
  *   5d conversations recoverFromSpiral + shared_message_id: a turn that stops in a tool-call spiral
  *                           with no spoken text is recovered by ONE nudge turn: exactly one new thread
  *                           (the fork the first attempt opened, continued), source thread unchanged.
@@ -199,17 +200,23 @@ try {
 
   // 5b: add_message_in_db:false — the side question sees the thread's history, stores nothing.
   const NICKNAME_ASK = 'What is our project nickname? Reply with just the nickname.';
-  const before = await kaltura.messages.list(admin, { threadId });
-  const side = await kaltura.converseOnce(intellectId, NICKNAME_ASK, { threadId, add_message_in_db: false }, conv);
+  // Only an admin-session token can skip storing a turn.
+  const convAdmin = await kaltura.sessions.createConversationToken({ configId: intellectId, userId: 'sdk-live-verify-user', sessionType: 'admin' });
+  let before = await kaltura.messages.list(admin, { threadId });
+  const side = await kaltura.converseOnce(intellectId, NICKNAME_ASK, { threadId, add_message_in_db: false }, convAdmin);
   const afterSide = await kaltura.messages.list(admin, { threadId });
   check('5b-unsaved-turn-leaves-message-count', afterSide.length === before.length, { before: before.length, after: afterSide.length });
   check('5b-unsaved-turn-keeps-given-thread-id', side.threadId === threadId, { given: threadId, returned: side.threadId });
   check('5b-unsaved-turn-message-id-not-found', (await errorCode(() => kaltura.messages.get(side.messageId, admin))) === 'not_found', { messageId: side.messageId });
   // Without a threadId the returned ids must not exist either.
-  const lone = await kaltura.converseOnce(intellectId, 'Say hello.', { add_message_in_db: false }, conv);
+  const lone = await kaltura.converseOnce(intellectId, 'Say hello.', { add_message_in_db: false }, convAdmin);
   check('5b-unsaved-turn-no-thread-id-not-found', !!lone.threadId && (await errorCode(() => kaltura.threads.get(lone.threadId, admin))) === 'not_found', { threadId: lone.threadId });
   check('5b-unsaved-turn-no-thread-message-id-not-found', !!lone.messageId && (await errorCode(() => kaltura.messages.get(lone.messageId, admin))) === 'not_found', { messageId: lone.messageId });
   note('5b-unsaved-turn-used-thread-history', side.text.includes(RUN_TAG), { text: snippet(side.text) });
+  await kaltura.converseOnce(intellectId, 'Say hello again.', { threadId, add_message_in_db: false }, conv);
+  const afterUser = await kaltura.messages.list(admin, { threadId });
+  check('5b-user-token-turn-is-stored', afterUser.length === before.length + 1, { before: before.length, after: afterUser.length });
+  before = afterUser;
 
   // 5c: shared_message_id — fork from the original message (not a share clone).
   const fork = await kaltura.converseOnce(intellectId, NICKNAME_ASK, { shared_message_id: turn.messageId }, conv);
@@ -218,7 +225,7 @@ try {
   check('5c-fork-opens-new-thread', !!forkThreadId && forkThreadId !== threadId, { forkThreadId });
   check('5c-fork-leaves-source-unchanged', afterFork.length === before.length, { before: before.length, after: afterFork.length });
   note('5c-fork-reply-used-seeded-context', fork.text.includes(RUN_TAG), { text: snippet(fork.text) });
-  // An id the token cannot fork (here the unsaved turn's id) gives an empty reply.
+  // An id that does not exist (here the unsaved turn's id) gives an empty reply.
   check('5c-fork-unforkable-id-empty-reply', (await errorCode(() => kaltura.converseOnce(intellectId, 'Hi', { shared_message_id: side.messageId }, conv))) === 'empty_reply', { messageId: side.messageId });
 
   // 5d: recoverFromSpiral on a fork. A silent "bookkeeper" intellect with one fire-and-forget client tool

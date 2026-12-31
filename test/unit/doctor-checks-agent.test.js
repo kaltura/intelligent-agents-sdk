@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  asrLanguage, avatarCapability, avatarReferences, avatarShared, intellectReference, maxConversation,
+  asrLanguage, avatarCapability, avatarCount, avatarReferences, avatarShared, intellectReference, maxConversation,
   openingPhraseDuplicate, openingPhraseLanguage, voiceLanguageDefault, voiceReplyLanguage,
 } from '../../src/management/doctor/checks/agent.js';
 import { CHECKS, DOCTOR_CODES, runChecks, selectChecks } from '../../src/management/doctor/checks/index.js';
@@ -168,6 +168,19 @@ test('capability_disabled_vetoes_avatar: stored disabled with avatars is an erro
   assert.deepEqual(run(avatarCapability, view({ intellect })), [], 'an agent with no avatars is headless');
   assert.deepEqual(run(avatarCapability, view({ intellect: { id: 10, type: 'brain', capabilities: { avatar: 'on' } }, avatars: [avatar('av1', voice('en'))] })), []);
   assert.deepEqual(run(avatarCapability, view({ intellect: { id: 10, type: 'brain', capabilities: { avatar: 'off' } }, avatars: [avatar('av1', voice('en'))] })), [], 'off is overridable per request');
+});
+
+test('avatar_count_not_one: none or two or more avatars is a warning, exactly one is quiet', () => {
+  const av = (id) => avatar(id, voice('en'));
+  assert.deepEqual(run(avatarCount, view({ avatars: [av('av1')] })), []);
+  for (const [avatars, word] of [[[], 'Add'], [[av('av1'), av('av2')], 'Keep']]) {
+    const f = run(avatarCount, view({ avatars }));
+    assert.deepEqual(codes(f), ['warn:avatar_count_not_one']);
+    assert.equal(f[0].field, 'avatarIds');
+    assert.match(f[0].message, new RegExp(`has ${avatars.length} avatars.*exactly one.*unsupported_client`));
+    assert.match(f[0].fix, new RegExp(`^${word} one avatar`));
+  }
+  assert.deepEqual(codes(run(avatarCount, view({ agent: { avatarIds: undefined } }))), ['warn:avatar_count_not_one'], 'a read with no avatarIds');
 });
 
 test('avatar_shared: lists every agent that uses an avatar, only when one of them is selected', () => {

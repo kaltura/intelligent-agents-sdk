@@ -109,7 +109,7 @@ test('--doctor adds the intellect and orphan checks', async () => {
   const r = await run(['--json', '--doctor'], { set: { rules: [insightRule()], settings: [{ id: 's1', key: 'TOPIC', status: 'active' }, { id: 's9', key: 'X', status: 'active' }] } });
   assert.equal(r.code, 0, r.stderr);
   const doc = JSON.parse(r.stdout);
-  assert.deepEqual(doc.findings.map((f) => f.code), ['orphan_insight_setting']);
+  assert.deepEqual(doc.findings.map((f) => f.code), ['avatar_count_not_one', 'avatar_count_not_one', 'orphan_insight_setting']);
   assert.equal(doc.checked.agentIntellects, 0);
   assert.ok(doc.skipped.includes('templates'), 'a target with no messaging URL skips templates');
 });

@@ -8,7 +8,7 @@
 POST https://genie.nvp1.ovp.kaltura.com/assistant/converse
 ```
 
-Requires a conversation KS (see [Authentication](authentication.md#authentication)):
+Requires a conversation KS (see [Authentication](authentication.md#authentication)). A token with a `userId` gets 250 calls per minute, one without gets 100, and above that `rate_limited`.
 
 ```bash
 CONV_KS=$(curl -s -X POST "https://www.kaltura.com/api_v3/service/session/action/start" \
@@ -28,15 +28,15 @@ CONV_KS=$(curl -s -X POST "https://www.kaltura.com/api_v3/service/session/action
 | `sse` | `false` = NDJSON (default); `true` = SSE |
 | `model_type` | Optional. `fast` or `smart`, lowercase. Omit it to use the default, `fast`. |
 | `force_experience` | Must be one of `markdown`, `summarization`, `flashcards`, `avatar_only`. Anything else throws a `validation_error` before any network call. A hint about which experience to render, not a guaranteed outcome. |
-| `request_vars` | `{{var}}` interpolation values. Needs `allow_client_variables:true` on the intellect. It is on by default (see [Authentication § The Five Services](authentication.md#the-five-services) for what an intellect is). They interpolate into prompts and `api` tool templates. Reserved `sys__*` keys (including `sys__user_id`) are set by the server. The SDK rejects them: [Reserved Template Variables](#reserved-template-variables-sys__). For how `sys__user_id` gets its value, see [Authentication § Bind a session to a real end-user identity](authentication.md#authentication). Semantics in depth: [docs/DYNAMIC-DATA-INJECTION.md](../DYNAMIC-DATA-INJECTION.md). |
-| `capabilities` | Per-message capability override |
+| `request_vars` | `{{var}}` interpolation values. Needs `allow_client_variables:true` on the intellect. It is on by default (see [Authentication § The Five Services](authentication.md#the-five-services) for what an intellect is). They interpolate into prompts and `api` tool templates. Reserved `sys__*` keys (including `sys__user_id`) are set by the server. The SDK rejects them: [Reserved Template Variables](#reserved-template-variables-sys__). For how `sys__user_id` gets its value, see [Authentication § Bind a session to a real end-user identity](authentication.md#authentication). `timezone` (an IANA name, for example `Europe/Paris`) sets the date the agent states. Without it, or with an unknown value, the date is UTC. Semantics in depth: [docs/DYNAMIC-DATA-INJECTION.md](../DYNAMIC-DATA-INJECTION.md). |
+| `capabilities` | Per-message capability override. A user token cannot turn `think_process` on: 403, code `forbidden` |
 | `context_id` | Optional. The id of the category or entry the turn is about, as a string. With `context_type: 'entry'` it must look like `0_abcd1234`. |
 | `context_type` | Optional. `entry`, `category`, `ancestor_category` or `global`. |
 | `preload_entry_ids` | Optional. Array of entry ids to add to the turn's context. |
 | `exclude_entry_ids` | Optional. Array of entry ids to keep out of the turn's context. |
 | `metadata` | Optional. `{ voice_start_time?, voice_end_time? }`. Each value you send must be a finite number. Saved with the user's message. |
-| `add_message_in_db` | Optional. Boolean. `false` answers the turn without storing it. The thread keeps the same messages. The returned `messageId` does not exist afterwards (`messages.get` gives `not_found`). Without a `threadId`, the returned `threadId` does not exist either. The SDK sends the request once. `recoverFromSpiral` sends no follow-up turn. |
-| `shared_message_id` | Optional. Non-empty message id string. Starts a new thread seeded from that message. The reply carries the new `threadId` and the source thread stays unchanged. `recoverFromSpiral` continues on the new thread. Send it without `threadId`. An id that does not exist, or the id of a turn sent with `add_message_in_db: false`, gives an empty reply with no thread: `send` throws `empty_reply`. |
+| `add_message_in_db` | Optional. Boolean. `false` answers the turn without storing it. Only a token minted with `sessionType: 'admin'` can do this: with a user token the turn is stored. The thread keeps the same messages. The returned `messageId` does not exist afterwards (`messages.get` gives `not_found`). Without a `threadId`, the returned `threadId` does not exist either. The SDK sends the request once. `recoverFromSpiral` sends no follow-up turn. |
+| `shared_message_id` | Optional. Non-empty message id string. Starts a new thread seeded from that message. The reply carries the new `threadId` and the source thread stays unchanged. `recoverFromSpiral` continues on the new thread. Send it without `threadId`. An id that does not exist (an unstored turn's id too) gives an empty reply with no thread: `send` throws `empty_reply`. For a side question with a user token, start from the last `messageId`, then delete the returned thread on your server (`threads.delete` with an admin token). |
 
 The SDK checks `context_type`, `context_id`, both entry id lists, `metadata`, `add_message_in_db` and `shared_message_id` before it sends the converse request, and throws `validation_error` for a bad value. It sends only the fields in this table.
 
@@ -50,7 +50,7 @@ Both session classes (`KalturaAvatarSession`, `KalturaChatSession`) detect the p
 
 | `type` | Meaning |
 |--------|---------|
-| `"think"` | Processing (show spinner) |
+| `"think"` / `"keepalive"` | Processing (show spinner). `keepalive` arrives while a client tool waits: ignore its content |
 | `"text"` | Response content. Concatenate `content` fields. On an avatar-enabled intellect, spoken content streams as `"avatar"` (and `"avatar-filler"`) instead, accumulated the same way. |
 | `"tool"` / `"tool_response"` | Server tool call + result; `content` carries client commands |
 | `"unisphere-tool"` | GenUI widget. `metadata.runtimeName` names the widget |
@@ -63,9 +63,9 @@ Key envelope fields: `threadId` (save for follow-ups), `messageId` (save for fee
 
 ### Size limits
 
-Over a limit, the server answers 413 and the SDK throws `payload_too_large`. The SDK does not check these limits before it sends. An oversized `request_vars` on `converse` can instead end the turn with no text and no HTTP error. `conversations.send` and `converseOnce` throw `empty_reply` then.
+Over a limit, the server answers 413 and the SDK throws `payload_too_large`. The SDK does not check these limits before it sends. An oversized `request_vars` on `converse` instead ends the turn with no text and no HTTP error. `conversations.send` and `converseOnce` throw `empty_reply` then.
 - `converse` `userMessage`; `threads.push` `content` and `system_message`: 4000 characters each. `err.detail` gives no number.
-- `threads.push` `request_vars`: 200 keys, 128 characters per key, 100,000 characters per value once serialized. `err.detail` names the limit.
+- `request_vars` (`converse`, `threads.push`): 200 keys, 128 characters per key, 100,000 per value and 500,000 in total, once serialized. On `threads.push`, `err.detail` names the limit. A variable in the intellect's `initialized_variables` overrides one you send.
 
 ### Refusals that arrive with HTTP 200
 
@@ -129,7 +129,7 @@ Before any network call, the `request_vars` guard throws `validation_error` for 
 GET https://genie.nvp1.ovp.kaltura.com/assistant/status
 ```
 
-Returns `{aiConsent, avatar, identifiedUser}`. `avatar` is non-null when the agent has an avatar configured.
+Returns `{aiConsent, avatar, identifiedUser, capabilities}`. `avatar` is non-null when the agent has an avatar configured. `capabilities` is a list and can be empty.
 
 ---
 

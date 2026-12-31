@@ -153,7 +153,9 @@ Guardrails (`onBeforeSend`, `maxTurnsPerMinute`, tap-to-talk, disclosure) run wh
 
 ## Answering an agent-initiated request
 
-The mechanisms above all push data from your app *to* the agent. There's also a path in the other direction: your agent's configuration can require the agent to ask the viewer for specific structured fields at some point in the conversation (an email, a booking date, a support ticket's category). See [STRUCTURED-DATA-FORMS.md](STRUCTURED-DATA-FORMS.md) for how to configure what it asks for. Once your UI collects the viewer's answer, hand it back with:
+The mechanisms above all push data from your app *to* the agent. There's also a path in the other direction: the agent can ask the viewer for typed fields (an email, a booking date, a ticket category) with a form you configure. The request arrives as the `show_user_properties_form` client tool, and you answer it with `session.respondToTool()`. See [Structured data forms](STRUCTURED-DATA-FORMS.md).
+
+For a form your app shows on its own, hand the values back with:
 
 ```js
 session.updateRequestVars({ email: 'ada@example.com' });

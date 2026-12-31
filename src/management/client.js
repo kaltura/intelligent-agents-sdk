@@ -295,8 +295,8 @@ export class Management {
   /**
    * Send one text message to an agent and measure the turn: time to the first
    * segment and to the first text, total time, tool calls and `spiralStopped`.
-   * Also returns the model settings in effect. WRITE: it mints a user token and
-   * sends a message with `add_message_in_db: false`. It does not run when active
+   * Also returns the model settings in effect. WRITE: it mints an admin-session
+   * agent token and sends a message with `add_message_in_db: false`, so it is not stored. It does not run when active
    * lifecycle rules match the agent, unless `allowSideEffects` is true. The text
    * path uses no speech recognition and no voice. See {@link DoctorProbe#run} and docs/DOCTOR.md.
    * @param {string} ks  Admin token.

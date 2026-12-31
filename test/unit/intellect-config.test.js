@@ -17,9 +17,9 @@ test('EDITABLE_FIELDS is the frozen 20-key customer-writable surface', () => {
   assert.equal(EDITABLE_FIELDS.length, 20);
   assert.deepEqual([...EDITABLE_FIELDS].sort(), [
     'allow_client_variables', 'avatar_summary_config', 'base_directive', 'capabilities', 'description',
-    'force_language', 'glossary', 'knowledge_ids', 'mcp_servers', 'model_configuration', 'name',
+    'force_language', 'glossary', 'initialized_variables', 'knowledge_ids', 'mcp_servers', 'model_configuration', 'name',
     'opening_phrase', 'prompts', 'secrets', 'skill_ids', 'status', 'tags', 'thread_start_tools',
-    'tool_ids', 'user_properties_forms',
+    'tool_ids',
   ]);
   assert.ok(!EDITABLE_FIELDS.includes('type'), 'type is immutable, not editable');
 });
@@ -42,6 +42,7 @@ test('MODEL_IDS lists the known model ids (Claude Sonnet 5, Sonnet 4, Haiku us+e
     'eu.anthropic.claude-haiku-4-5-20251001-v1:0',
     'claude-sonnet-5',
     'claude-haiku-4-5',
+    'claude-haiku-5-5',
     'gemini-3-flash-preview',
     'gemini-2.5-flash',
     'gemini-3.1-flash-lite',
@@ -65,80 +66,71 @@ test('the management entry point re-exports every enum', () => {
 
 // ───────────────────────── buildUserPropertiesForms ─────────────────────────
 
-test('buildUserPropertiesForms builds the LIST wire shape and accepts callStage or call_stage', () => {
-  // The server 422s a bare dict ("Input should be a valid list") — the wire shape
-  // MUST be a list of forms, confirmed on a scratch intellect.
-  const a = buildUserPropertiesForms([{ callStage: 'middle', properties: [{ key: 'email', type: 'str' }] }]);
-  assert.deepEqual(a, [{ call_stage: 'middle', properties: [{ key: 'email', type: 'str' }] }]);
-  const b = buildUserPropertiesForms([{ call_stage: 'end', properties: [{ key: 'name' }] }]);
-  assert.equal(b[0].call_stage, 'end');
-  assert.equal(b[0].properties[0].type, 'str'); // defaulted
+const bad = (re) => (e) => e.code === 'bad_request' && re.test(e.detail);
+const oneForm = (extra) => () => buildUserPropertiesForms([{ properties: [{ key: 'x' }], ...extra }]);
+const oneField = (extra) => () => buildUserPropertiesForms([{ properties: [{ key: 'x', ...extra }] }]);
+
+test('buildUserPropertiesForms builds the list wire shape with every form and field key', () => {
+  const [a] = buildUserPropertiesForms([{
+    id: 0, title: 'T', secondaryTitle: 'S', purpose: 'Ask when the user wants a demo.',
+    properties: [{ key: 'email', type: 'email', label: 'Work email', required: true, placeholder: 'you@example.com', section: 'Contact' }],
+  }]);
+  assert.deepEqual(a, {
+    id: 0, title: 'T', secondary_title: 'S', purpose: 'Ask when the user wants a demo.',
+    properties: [{ key: 'email', type: 'email', label: 'Work email', required: true, placeholder: 'you@example.com', section: 'Contact' }],
+  });
 });
 
-test('buildUserPropertiesForms wraps a single form object into a one-element list', () => {
-  const a = buildUserPropertiesForms({ callStage: 'start', properties: [{ key: 'email' }] });
-  assert.ok(Array.isArray(a));
-  assert.equal(a.length, 1);
-  assert.equal(a[0].call_stage, 'start');
+test('buildUserPropertiesForms wraps a single form, defaults the type to text and takes secondary_title', () => {
+  const a = buildUserPropertiesForms({ secondary_title: 'S2', properties: [{ key: 'name' }] });
+  assert.deepEqual(a, [{ secondary_title: 'S2', properties: [{ key: 'name', type: 'text' }] }]);
 });
 
-test('buildUserPropertiesForms builds multiple forms (one per call stage)', () => {
-  const a = buildUserPropertiesForms([
-    { callStage: 'start', properties: [{ key: 'name' }] },
-    { callStage: 'end', properties: [{ key: 'email', type: 'str' }] },
-  ]);
-  assert.equal(a.length, 2);
-  assert.deepEqual(a.map((f) => f.call_stage), ['start', 'end']);
+test('buildUserPropertiesForms leaves out null optional fields, so a read-back list is accepted', () => {
+  const [a] = buildUserPropertiesForms([{
+    id: null, title: null, secondaryTitle: undefined, secondary_title: null, purpose: null,
+    properties: [{ key: 'x', type: 'date', label: null, required: null, placeholder: null, section: null }],
+  }]);
+  assert.deepEqual(a, { properties: [{ key: 'x', type: 'date' }] });
 });
 
-test('buildUserPropertiesForms: bad stage → bad_request', () => {
-  assert.throws(() => buildUserPropertiesForms([{ callStage: 'whenever', properties: [{ key: 'x' }] }]), (e) => e.code === 'bad_request');
+test('buildUserPropertiesForms: no form, no field or no key → bad_request', () => {
+  assert.throws(() => buildUserPropertiesForms([]), bad(/non-empty list/));
+  assert.throws(() => buildUserPropertiesForms([null]), bad(/\[0\] must be an object/));
+  assert.throws(() => buildUserPropertiesForms([{ properties: [] }]), bad(/properties must be a non-empty array/));
+  assert.throws(oneField({ key: ' ' }), bad(/\.key must be a non-empty string/));
 });
 
-test('buildUserPropertiesForms: empty forms list → bad_request', () => {
-  assert.throws(() => buildUserPropertiesForms([]), (e) => e.code === 'bad_request');
+test('buildUserPropertiesForms refuses callStage and unknown keys', () => {
+  assert.throws(oneForm({ callStage: 'start' }), bad(/callStage is not supported\. Say when to ask in purpose/));
+  assert.throws(oneForm({ call_stage: 'start' }), bad(/callStage is not supported/));
+  assert.throws(oneForm({ stage: 'start' }), bad(/unknown key "stage"/));
+  assert.throws(oneField({ options: [] }), bad(/properties\[0\]: unknown key "options"/));
 });
 
-test('buildUserPropertiesForms: empty properties → bad_request', () => {
-  assert.throws(() => buildUserPropertiesForms([{ callStage: 'start', properties: [] }]), (e) => e.code === 'bad_request');
+test('buildUserPropertiesForms refuses a field type outside FORM_FIELD_TYPES and a non-boolean required', () => {
+  for (const type of ['str', 'int', 'bool', 'list']) assert.throws(oneField({ type }), bad(/type must be one of text, email, number, phone, date, checkbox/));
+  assert.throws(oneField({ required: 'yes' }), bad(/required must be true or false/));
 });
 
-test('buildUserPropertiesForms: bad property type → bad_request', () => {
-  assert.throws(() => buildUserPropertiesForms([{ callStage: 'start', properties: [{ key: 'x', type: 'number' }] }]), (e) => e.code === 'bad_request');
-});
-
-test('FORM_FIELD_TYPES is ARG_TYPES plus email, phone, text; ARG_TYPES stays six', () => {
+test('FORM_FIELD_TYPES is the six form field types; ARG_TYPES stays separate', () => {
   assert.ok(Object.isFrozen(FORM_FIELD_TYPES));
-  assert.deepEqual([...FORM_FIELD_TYPES], ['str', 'int', 'float', 'bool', 'list', 'dict', 'email', 'phone', 'text']);
+  assert.deepEqual([...FORM_FIELD_TYPES], ['text', 'email', 'number', 'phone', 'date', 'checkbox']);
   assert.equal(ARG_TYPES.length, 6);
-  assert.deepEqual([...FORM_FIELD_TYPES].slice(0, 6), [...ARG_TYPES]);
   assert.equal(mgmt.FORM_FIELD_TYPES, FORM_FIELD_TYPES);
 });
 
-test('buildUserPropertiesForms forwards title, secondaryTitle and id', () => {
-  const [a, b] = buildUserPropertiesForms([
-    { callStage: 'start', title: 'T', secondaryTitle: 'S', id: 0, properties: [{ key: 'x' }] },
-    { call_stage: 'end', title: '', secondary_title: 'S2', id: 4, properties: [{ key: 'y' }] },
-  ]);
-  assert.deepEqual(a, { call_stage: 'start', properties: [{ key: 'x', type: 'str' }], title: 'T', secondary_title: 'S', id: 0 });
-  assert.deepEqual(b, { call_stage: 'end', properties: [{ key: 'y', type: 'str' }], title: '', secondary_title: 'S2', id: 4 });
+test('buildUserPropertiesForms checks text types and lengths', () => {
+  assert.throws(oneForm({ title: 42 }), bad(/user_properties_forms\[0\]\.title must be a string, got 42/));
+  assert.throws(oneForm({ secondaryTitle: 42 }), bad(/\.secondaryTitle must be a string/));
+  assert.throws(oneForm({ secondary_title: [] }), bad(/\.secondary_title must be a string/));
+  assert.throws(oneForm({ purpose: 'a'.repeat(1001) }), bad(/\.purpose must be at most 1000 characters, got 1001/));
+  for (const k of ['label', 'placeholder', 'section']) assert.throws(oneField({ [k]: 'a'.repeat(201) }), bad(new RegExp(`\\.${k} must be at most 200`)));
+  assert.doesNotThrow(oneForm({ purpose: 'a'.repeat(1000) }));
 });
 
-test('buildUserPropertiesForms omits null/undefined title, secondaryTitle and id', () => {
-  const [a] = buildUserPropertiesForms([{ callStage: 'start', title: null, secondaryTitle: undefined, id: null, properties: [{ key: 'x' }] }]);
-  assert.deepEqual(Object.keys(a).sort(), ['call_stage', 'properties']);
-});
-
-test('buildUserPropertiesForms rejects a non-string title/secondaryTitle and a bad id', () => {
-  const one = (extra) => () => buildUserPropertiesForms([{ callStage: 'start', properties: [{ key: 'x' }], ...extra }]);
-  const bad = (re) => (e) => e.code === 'bad_request' && re.test(e.detail);
-  assert.throws(one({ title: 42 }), bad(/user_properties_forms\[0\]\.title must be a string, got 42/));
-  assert.throws(one({ secondaryTitle: 42 }), bad(/\.secondaryTitle must be a string/));
-  assert.throws(one({ secondary_title: [] }), bad(/\.secondary_title must be a string/));
-  for (const id of [-1, 1.5, '3', NaN]) assert.throws(one({ id }), bad(/\.id must be a non-negative integer/));
-});
-
-test('buildUserPropertiesForms accepts email, phone and text', () => {
-  const [a] = buildUserPropertiesForms([{ callStage: 'start', properties: [{ key: 'e', type: 'email' }, { key: 'p', type: 'phone' }, { key: 't', type: 'text' }] }]);
-  assert.deepEqual(a.properties.map((p) => p.type), ['email', 'phone', 'text']);
+test('buildUserPropertiesForms refuses a bad or repeated id', () => {
+  for (const id of [-1, 1.5, '3', NaN]) assert.throws(oneForm({ id }), bad(/\.id must be a non-negative integer/));
+  const form = { id: 4, properties: [{ key: 'x' }] };
+  assert.throws(() => buildUserPropertiesForms([form, form]), bad(/\[1\]\.id 4 is used by another form/));
 });

@@ -79,7 +79,7 @@ Crucially, `type:"tool"` is **not in the TTS audio gate** (an avatar speaks only
 
 ### 3. The page captures it (experience plane)
 
-**Live (socket runtime):** register one handler per command with `session.onToolCall(name, handler)`. The SDK parses the segment into `{name, args, raw, toolMetadata}` and dispatches it to your handler.
+**Live (socket runtime):** register one handler per command with `session.onToolCall(name, handler)`. The SDK parses the segment into `{name, args, raw, toolMetadata}` and dispatches it to your handler. `toolMetadata.args` is the argument object the server attached. It can hold more than `args`, such as a whole form definition.
 
 ```js
 session.onToolCall('navigate_to_slide', ({ slide_num }) => deck.goTo(slide_num));
@@ -118,6 +118,15 @@ A handler's return value (or thrown/rejected error) is captured and re-emitted a
 `respondToTool` resolves `{ok:true}` when the ACK POST returns 2xx. Otherwise it resolves `{ok:false, reason}`. See the [result table](wire-protocol/events-catalog.md#the-wait_for_response-ack-one-wire-contract-two-transports) for every `reason`.
 
 A network failure throws. A disconnected session throws `invalid_state`.
+
+When to answer again:
+
+| Result | Call again? |
+|---|---|
+| `timeout`, `http_error` with `status` 422, 413 or 5xx, or a thrown network failure | Yes. The tool call is still open |
+| `http_error` with `status` 404 | No. It is final: another user's token, already answered, or timed out |
+
+Only the session's own user or an admin token can answer. A user-properties form answer is limited to 2,000 characters per value and 10,000 in total, measured as JSON.
 
 ---
 

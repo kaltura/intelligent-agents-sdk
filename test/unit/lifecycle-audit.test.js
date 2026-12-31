@@ -87,6 +87,11 @@ const TABLE = [
   ['email_on_session_ended', emailRule({ eventType: 'session_ended' }), {}, ['email_on_session_ended']],
   ['email_unfiltered', emailRule({ eventConditions: scope('a1') }), {}, ['email_unfiltered']],
   ['email_unfiltered: an empty changed_keys list does not count', emailRule({ eventConditions: [...scope('a1'), changed('has_all', [])] }), {}, ['email_unfiltered']],
+  ...['sendWebhook', 'sendConversationWebhook'].flatMap((actionType) => [
+    [`webhook_unfiltered: ${actionType} on analysis_updated`, emailRule({ eventConditions: scope('a1'), action: { actionType } }), {}, ['webhook_unfiltered']],
+    [`webhook_unfiltered: ${actionType} with changed_keys is clean`, emailRule({ action: { actionType } }), {}, []],
+    [`webhook_unfiltered: ${actionType} on session_ended is clean`, emailRule({ eventType: 'session_ended', eventConditions: scope('a1'), action: { actionType } }), {}, []],
+  ]),
   ['changed_keys_unproduced: has_all with one unproduced key', emailRule({ eventConditions: [...scope('a1'), changed('has_all', ['SUMMARY', 'NOPE'])] }), {}, ['changed_keys_unproduced']],
   ['changed_keys_unproduced: keys are case-sensitive', emailRule({ eventConditions: [...scope('a1'), changed('has_all', ['summary'])] }), {}, ['changed_keys_unproduced']],
   ['changed_keys_unproduced: has_any is fine when one key is produced', emailRule({ eventConditions: [...scope('a1'), changed('has_any', ['NOPE', 'TOPIC'])] }), {}, []],
@@ -100,9 +105,9 @@ const TABLE = [
   ['template_tokens_unproduced: template needs a key nobody writes', emailRule({ eventConditions: scope('a1'), action: { actionType: 'sendInsightEmail', recipients: ['u1'], templateId: 't1' } }), { emailTemplates: [{ ...TEMPLATE, msgParamsMap: { ...TEMPLATE.msgParamsMap, MISSING: { type: 'String' } } }] }, ['email_unfiltered', 'template_tokens_unproduced']],
   ['template_tokens_unproduced: auto-filled and non-String tokens are ignored', emailRule({ action: { actionType: 'sendInsightEmail', recipients: ['u1'], templateId: 't1' } }), {}, []],
   ['template_tokens_unproduced: preset needs TOPIC and CUSTOM', emailRule({ eventConditions: [...scope('a1'), changed('has_all', ['SUMMARY'])] }), {}, []],
-  ['dtc_without_forms: empty forms', dtcRule(), { intellects: { a1: { user_properties_forms: [] } } }, ['dtc_without_forms']],
+  ['dtc_without_forms: empty forms', dtcRule(), { intellects: { a1: { initialized_variables: { user_properties_forms: [] } } } }, ['dtc_without_forms']],
   ['dtc_without_forms: no forms field', dtcRule(), { intellects: { a1: {} } }, ['dtc_without_forms']],
-  ['dtc_without_forms: forms present', dtcRule(), { intellects: { a1: { user_properties_forms: [{ call_stage: 'start', properties: [{ key: 'name', type: 'str' }] }] } } }, []],
+  ['dtc_without_forms: forms present', dtcRule(), { intellects: { a1: { initialized_variables: { user_properties_forms: [{ properties: [{ key: 'name', type: 'text' }] }] } } } }, []],
   ['dtc_without_forms: unreadable intellect is not flagged', dtcRule(), { intellects: { a1: null } }, []],
   ['dtc_without_forms: skipped without intellects', dtcRule(), {}, []],
   ['createBadges: a badge on a produced key is clean', badgeRule(), {}, []],
@@ -141,6 +146,7 @@ test('auditLifecycleRules: severities are error for broken rules, warn for proba
   assert.equal(sev(insightRule({ eventConditions: [] }), 'unscoped_rule'), 'warn');
   assert.equal(sev(emailRule({ eventConditions: scope('a1') }), 'email_unfiltered'), 'warn');
   assert.equal(sev(badgeRule({ eventConditions: scope('a1') }), 'badges_unfiltered'), 'warn');
+  assert.equal(sev(emailRule({ eventConditions: scope('a1'), action: { actionType: 'sendWebhook' } }), 'webhook_unfiltered'), 'warn');
   assert.equal(sev(badgeRule({ action: badges('NOPE') }), 'badge_key_unproduced'), 'warn');
   assert.equal(sev(insightRule({ status: 'disabled' }), 'rule_disabled'), 'info');
   assert.equal(sev(insightRule({ eventConditions: scope('a1', 'a1') }), 'duplicate_agent_ids'), 'info');
@@ -295,7 +301,7 @@ test('lifecycle.audit fetches the intellect of each triggerDtcKai agent once, wi
     { agentId: 'a1', intellect: { id: 77 } }, { agentId: 'a2', intellect: { id: 77 } },
     { agentId: 'a-no-intellect' }, { agentId: 'a-unused', intellect: { id: 5 } },
   ];
-  const { mgmt, ff } = harness({ rules, agents, routes: [{ match: 'intellect/get', respond: () => ({ body: { id: 77, user_properties_forms: [] } }) }] });
+  const { mgmt, ff } = harness({ rules, agents, routes: [{ match: 'intellect/get', respond: () => ({ body: { id: 77, initialized_variables: { user_properties_forms: [] } } }) }] });
   const report = await mgmt.lifecycle.audit(ADMIN_KS);
   const gets = ff.calls.filter((c) => c.url.endsWith('intellect/get'));
   assert.equal(gets.length, 1, 'one get for the shared intellect, none for unused agents');

@@ -207,8 +207,10 @@ function parseRetryAfter(headers) {
  */
 export function errorFromResponse({ status, path, body, requestId, headers }) {
   const upstreamMsg = extractMessage(body);
+  // A failed response can carry the server's code in the body, next to a message that does not repeat it.
+  const bodyCode = body && typeof body === 'object' && typeof /** @type {any} */ (body).code === 'string' ? /** @type {any} */ (body).code : '';
   let code = codeForStatus(status);
-  for (const [re, c] of CODE_BY_PATTERN) if (upstreamMsg && re.test(upstreamMsg)) { code = c; break; }
+  for (const [re, c] of CODE_BY_PATTERN) if (re.test(`${bodyCode} ${upstreamMsg || ''}`)) { code = c; break; }
   const base = upstreamMsg || `HTTP ${status} from ${path}`;
   const hint = HINT_BY_CODE[code];
   const retryAfter = parseRetryAfter(headers);

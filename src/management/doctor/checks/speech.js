@@ -161,12 +161,12 @@ function silentPhrasesIn(line) {
 }
 
 /**
- * Silent openings, against the voice provider. The line that is spoken is the intellect's `opening_phrase`,
- * or each avatar's `openingPhrase` when the intellect has none. An avatar line is checked against that avatar's voice.
+ * The older silent phrase in an opening line. The line that is spoken is the intellect's `opening_phrase`,
+ * or each avatar's `openingPhrase` when the intellect has none.
  * @type {DoctorCheck}
  */
-export const silentOpeningVoice = {
-  id: 'silent-opening-voice', category: 'speech', scope: 'agent', needs: ['intellect', 'avatars', 'catalog'], codes: ['silent_opening_unsupported_voice', 'silent_opening_legacy_phrase'],
+export const silentOpeningPhrase = {
+  id: 'silent-opening-phrase', category: 'speech', scope: 'agent', needs: ['intellect', 'avatars'], codes: ['silent_opening_legacy_phrase'],
   run(/** @type {AgentView} */ view) {
     const c = brainOf(view.intellect);
     /** @type {{where:string, line:unknown, avatarId?:string}[]} */
@@ -175,21 +175,11 @@ export const silentOpeningVoice = {
       : view.avatars.map((a) => ({ where: `avatar ${a.id} openingPhrase`, line: a.avatar?.openingPhrase, avatarId: a.id }));
     const silent = lines.map((l) => ({ ...l, phrases: silentPhrasesIn(l.line) })).filter((l) => l.phrases.length > 0);
     if (silent.length === 0) return [];
-    const voices = voicesOf(view);
     const base = { agentId: view.agentId, ...(view.configId !== undefined ? { configId: view.configId } : {}) };
     /** The call that rewrites one line. @param {{avatarId?:string}} l @param {string} expr A JS expression for the new text. */
     const write = (l, expr) => l.avatarId !== undefined
       ? `await mgmt.avatars.update({ id: '${l.avatarId}', openingPhrase: ${expr} }, adminKs)`
       : `await mgmt.intellectConfig.setOpeningPhrase(${view.configId ?? 'configId'}, ${expr}, adminKs)`;
-    for (const l of silent) {
-      const voice = voices.find((v) => v.provider === 'cartesia' && (l.avatarId === undefined || v.avatarId === l.avatarId));
-      if (!voice) continue;
-      return [{
-        ...base, field: l.where, severity: 'error', code: 'silent_opening_unsupported_voice',
-        message: `The opening line is silent and voice "${voice.name}" is a Cartesia voice. In our measurements the opening turn of a Cartesia voice did not end, so every speak() and the kickoff stay held and get no reply.`,
-        fix: `Write a spoken opening line: ${write(l, "'Hi.'")}. Or give the avatar an ElevenLabs voice with mgmt.avatars.update. Then connect once and check that the agent answers.`,
-      }];
-    }
     const legacy = silent.find((l) => l.phrases.includes(LEGACY_SILENT_OPENING));
     if (!legacy) return [];
     return [{

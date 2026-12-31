@@ -73,6 +73,7 @@ const openingEnd = (/** @type {Ev[]} */ evs) => find(evs, 'socket:in', { where: 
 /** The ICE entries each peer was created with, in creation order. */
 const peers = (/** @type {Ev[]} */ evs) => all(evs, 'pc:created').map((e) => /** @type {IceEntry[]} */ (e.detail?.ice ?? []));
 /** The peer that carries TURN entries, with the most entries (the avatar downlink). */
+const urlCount = (/** @type {IceEntry[]} */ entries) => entries.reduce((n, e) => n + e.urls, 0);
 const turnPeer = (/** @type {Ev[]} */ evs) => peers(evs).filter((p) => p.length).sort((a, b) => b.length - a.length)[0] ?? [];
 const groups = (/** @type {IceEntry[]} */ entries) => new Set(entries.filter((e) => e.auth).map((e) => e.auth)).size;
 const turnWarnings = (/** @type {Ev[]} */ evs) => all(evs, 'warning').filter((e) => JSON.stringify(e.detail ?? {}).includes('[turn]'));
@@ -134,6 +135,7 @@ const SCENARIOS = {
       } else if (EXPECT === 'no') {
         report.check(`${id}: one credential group (the server sent no TURN entry)`, entries.length >= 1 && groups(entries) === 1, { entries });
       }
+      report.check(`${id}: at most 4 TURN URLs on the peer`, urlCount(entries) <= 4, { entries });
       report.check(`${id}: no [turn] warning`, turnWarnings(evs).length === 0, { warnings: turnWarnings(evs).length });
       await noLeaks(page, id, server);
       await ev(page, 'testDisconnect').catch(() => {});
@@ -178,6 +180,7 @@ const SCENARIOS = {
       const evs = await connectAndPlay(page, id);
       const entries = turnPeer(evs);
       report.note(`${id}: TURN entries on the avatar peer`, { entries, turnWarnings: turnWarnings(evs).length });
+      report.check(`${id}: at most 4 TURN URLs on the peer`, urlCount(entries) <= 4, { entries });
       report.check(`${id}: both entries are listed, server first, on one host`, entries.length === 2 && groups(entries) === 2 && entries.every((e) => e.hosts.length === 1 && e.hosts[0] === entries[0].hosts[0]), { entries });
       await noLeaks(page, id);
       await ev(page, 'testDisconnect').catch(() => {});

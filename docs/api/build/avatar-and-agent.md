@@ -99,12 +99,13 @@ POST https://api.avatar.us.kaltura.ai/v1/agent/create
 | Field | Notes |
 |-------|-------|
 | `intellect.intellectType` | `"genie"`. The value `mgmt.intellects.create()` produces. The field also accepts `"external"`, for an intellect created and managed outside this SDK. |
-| `intellect.id` | The intellect's configId, from intellect create. Pass it straight in, no discovery step |
-| `avatarIds` | Optional. Omit for a headless text-only agent |
-| `maxConversationLength` | Seconds, 1 to 3600. Omit to use the default |
+| `intellect.id` | The intellect's configId, from intellect create. Pass it straight in, no discovery step. `mgmt.agents.update({ agentId, intellect: { id } })` switches the agent to another intellect. An unknown id throws `intellect_not_found` and changes nothing |
+| `description` | Optional text about the agent, up to 1000 characters. `""` clears it. `appInit` returns it as `agentDescription` |
+| `avatarIds` | A live avatar session needs exactly one. With none, or two or more, `connect()` fails with `unsupported_client`. Omit it for a text-only agent |
+| `maxConversationLength` | Seconds, 1 to 3600. Omit it on create and 1800 is stored. `null` on update keeps the stored value. See [Session time limits](../deploy.md#session-time-limits) |
 | `widgetConfig` / `embedConfig` | Optional settings for the hosted widget and embed. See [Widget and embed settings](#widget-and-embed-settings) |
 | `screenShare` | Optional `{enabled, prompt}`. Set `enabled: true` and a `prompt` that says how to describe the shared screen to let an avatar session share its screen. `mgmt.agents.update` changes it later. The reserved variable `sys__avatar_share_screen_enabled` is described in [Reserved Template Variables](../operate.md#reserved-template-variables-sys__) |
-| `asr` | Optional `{language, provider}` for speech recognition. `language` is a language code, for example `"en"`. `provider` is `"kaltura"`, `"kaltura-hebrew"`, `"elevenlabs"` or `"soniox"`. Omit it to get `{"language":"en","provider":"kaltura"}`. A `provider` or `language` outside the accepted values returns `bad_request` (400). `mgmt.agents.update` changes it later. To pin one language for replies and recognition together, see [Languages](../../LANGUAGES.md) |
+| `asr` | Optional `{language, provider}` for speech recognition. `language` is a language code, for example `"en"`. `""` means no language. `provider` is `"kaltura"`, `"kaltura-hebrew"`, `"elevenlabs"` or `"soniox"`. Omit it to get `{"language":"en","provider":"kaltura"}`. A `provider` or `language` outside the accepted values returns `bad_request` (400). `mgmt.agents.update` changes it later. To pin one language for replies and recognition together, see [Languages](../../LANGUAGES.md) |
 
 Returns `agentId` (UUID). **Save this.**
 

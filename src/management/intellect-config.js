@@ -33,10 +33,11 @@
  *
  * WHY re-send the whole config? Genie's `v1/intellect/update` changes only
  * the TOP-LEVEL fields you send, but
- * DICT-valued fields (`capabilities`, `secrets`) are FULL-REPLACE sub-dicts: a
- * partial dict drops the siblings it omits. So those dicts are read-merge-written
- * (capabilities via {@link mergeCapabilityWrite}; secrets via the
- * mask-and-keep guard) and the rest is re-sent intact. `tool_ids`/`skill_ids`
+ * DICT-valued fields (`capabilities`, `secrets`, `initialized_variables`) are
+ * FULL-REPLACE sub-dicts: a partial dict drops the siblings it omits. So the
+ * setters read-merge-write those dicts (capabilities via
+ * {@link mergeCapabilityWrite}; secrets via the mask-and-keep guard; the form
+ * setters keep the other initialized variables) and the rest is re-sent intact. `tool_ids`/`skill_ids`
  * are plain arrays (not dicts), so `setToolIds`/`setSkillIds` write them
  * directly with no merge step, same as `setKnowledgeIds`.
  *
@@ -49,7 +50,6 @@ import { meta } from '../core/ids.js';
 import { requireInt } from './intellect-body.js';
 import { assertCondition, assertPromptConditions, conditionProblem, conditionWarnings } from './condition.js';
 import { validateCapabilities, assertCapability, assertCapabilityState, mergeCapabilityWrite, CAPABILITIES } from './capabilities.js';
-import { FORM_FIELD_TYPE_NAMES } from '../core/stream.js';
 import { clientToolReadiness, toolRefId, unusedApiArgs } from './tools.js';
 import { MASK, maskExisting, validateSecretRefs } from './secrets.js';
 import { lintPrompts } from './prompt-lint.js';
@@ -59,19 +59,43 @@ import { auditReport, isNotFound } from './audit-report.js';
 const BUILTIN_TOOL_NAMES = Object.freeze(['async_search_knowledge_base', 'search_entries', 'search_web']);
 
 /**
- * Field types a structured-data form property may use: the six tool-arg types
- * (`ARG_TYPES`) plus `email`, `phone` and `text`.
- * @type {readonly string[]}
+ * Field types a structured-data form property may use.
+ * @type {ReadonlyArray<'text'|'email'|'number'|'phone'|'date'|'checkbox'>}
  */
-export const FORM_FIELD_TYPES = FORM_FIELD_TYPE_NAMES;
+export const FORM_FIELD_TYPES = Object.freeze(['text', 'email', 'number', 'phone', 'date', 'checkbox']);
 
 /**
- * The closed set of structured-data-form call stages — WHEN the agent emits the
- * `user_properties_form` (backend enum). `start` asks up front, `middle` after
- * the opening exchange, `end` as the conversation closes.
+ * The old form call stages. Forms take no call stage: say when to ask in the form's `purpose`.
+ * @deprecated Use the `purpose` field of a form. {@link buildUserPropertiesForms} refuses `callStage`.
  * @type {ReadonlyArray<'start'|'middle'|'end'>}
  */
 export const CALL_STAGES = Object.freeze(['start', 'middle', 'end']);
+
+const FORM_KEYS = Object.freeze(['id', 'title', 'secondaryTitle', 'secondary_title', 'purpose', 'properties']);
+const FORM_PROPERTY_KEYS = Object.freeze(['key', 'type', 'label', 'required', 'placeholder', 'section']);
+const MAX_FORM_TEXT = 200;
+const MAX_FORM_PURPOSE = 1000;
+
+/**
+ * One field of a structured-data form.
+ * @typedef {object} UserPropertiesFormField
+ * @property {string} key  The name the value is saved under, for example `full_name`.
+ * @property {'text'|'email'|'number'|'phone'|'date'|'checkbox'} [type]  The input to show. Default `text`.
+ * @property {string} [label]  Text shown to the user, up to 200 characters. Default: the key in words.
+ * @property {boolean} [required]  The user cannot submit the form while the field is empty.
+ * @property {string} [placeholder]  Hint inside the empty input, up to 200 characters.
+ * @property {string} [section]  Fields with the same section title are shown together. Up to 200 characters.
+ */
+
+/**
+ * One structured-data form, as stored in `initialized_variables.user_properties_forms`.
+ * @typedef {object} UserPropertiesForm
+ * @property {number} [id]  Set by the server. A read returns it.
+ * @property {string} [title]  Heading. The server has a default.
+ * @property {string} [secondary_title]  Line under the heading. The server has a default.
+ * @property {string} [purpose]  What the form is for and when to ask, up to 1000 characters. The agent uses it to choose when to show the form.
+ * @property {UserPropertiesFormField[]} properties  At least one field.
+ */
 
 /**
  * Every top-level intellect field a partner admin KS can write through
@@ -83,7 +107,7 @@ export const CALL_STAGES = Object.freeze(['start', 'middle', 'end']);
  */
 export const EDITABLE_FIELDS = Object.freeze([
   'prompts', 'base_directive', 'glossary', 'capabilities', 'tool_ids',
-  'secrets', 'user_properties_forms', 'mcp_servers', 'allow_client_variables',
+  'secrets', 'initialized_variables', 'mcp_servers', 'allow_client_variables',
   'knowledge_ids', 'skill_ids', 'thread_start_tools', 'avatar_summary_config',
   'force_language', 'opening_phrase', 'model_configuration',
   'name', 'description', 'tags', 'status',
@@ -104,7 +128,7 @@ export const SKILL_MODES = Object.freeze(['adhoc', 'adhoc-save', 'preloaded']);
  * Claude region; the unprefixed `claude-*` names are provider-neutral; Gemini
  * ids are global. On the default production environment, one live turn
  * answered for `claude-sonnet-5`, `claude-haiku-4-5`,
- * `us.anthropic.claude-sonnet-5`, `us.anthropic.claude-haiku-4-5-20251001-v1:0`
+ * `claude-haiku-5-5`, `us.anthropic.claude-sonnet-5`, `us.anthropic.claude-haiku-4-5-20251001-v1:0`
  * and `gemini-3.1-flash-lite` to `gemini-3.8-flash`. These failed in the
  * live turn we ran: `gemini-3-flash-preview`, `gemini-2.5-flash`,
  * `us.anthropic.claude-sonnet-4-20250514-v1:0` and every `eu.` id. The failure
@@ -122,6 +146,7 @@ export const MODEL_IDS = Object.freeze([
   'eu.anthropic.claude-haiku-4-5-20251001-v1:0',
   'claude-sonnet-5',
   'claude-haiku-4-5',
+  'claude-haiku-5-5',
   'gemini-3-flash-preview',
   'gemini-2.5-flash',
   'gemini-3.1-flash-lite',
@@ -147,7 +172,8 @@ export const THINKING_LEVELS = Object.freeze(['none', 'minimal', 'low', 'medium'
  */
 export const SUMMARY_CONTENT_TYPES = Object.freeze(['text', 'html', 'html_with_js']);
 
-const MODEL_CONFIGURATION_KEYS = Object.freeze(['model_id', 'max_output_tokens', 'thinking_level', 'include_thoughts', 'temperature', 'provider']);
+// `labels` and `type` come back on a read and pass through unchanged.
+const MODEL_CONFIGURATION_KEYS = Object.freeze(['model_id', 'max_output_tokens', 'thinking_level', 'include_thoughts', 'temperature', 'provider', 'labels', 'type']);
 const MODEL_PROVIDERS = Object.freeze(['vertex', 'bedrock']);
 const AVATAR_SUMMARY_CONFIG_KEYS = Object.freeze(['prompt', 'analysis', 'template', 'content_type']);
 const IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
@@ -435,7 +461,9 @@ export class IntellectConfig {
    * `include_thoughts` a boolean, `max_output_tokens` a positive integer,
    * `temperature` a number in [0, 1] (replies can still differ at `0`, so do not rely on it for
    * repeatable output), `provider` `'vertex'` or `'bedrock'` (the
-   * cloud that serves the model). Unknown keys are rejected.
+   * cloud that serves the model). Unknown keys are rejected. You can write back
+   * the object you read: `labels` and `type` are passed through, and keys set
+   * to `null` are left out.
    * With the `avatar_show_content` capability on, unset `thinking_level`
    * defaults to `low` and unset `max_output_tokens` to 4096.
    * WRITE, idempotent.
@@ -456,6 +484,7 @@ export class IntellectConfig {
           throw bad(`intellectConfig.setModelConfiguration: unknown key "${k}". Allowed: ${MODEL_CONFIGURATION_KEYS.join(', ')}.`);
         }
       }
+      config = Object.fromEntries(Object.entries(config).filter(([, v]) => v !== null));
       if (config.model_id !== undefined && (typeof config.model_id !== 'string' || !config.model_id.trim())) {
         throw bad(`intellectConfig.setModelConfiguration: model_id must be a non-empty string, got ${JSON.stringify(config.model_id)}. Known ids are in MODEL_IDS.`);
       }
@@ -496,7 +525,7 @@ export class IntellectConfig {
    *
    * The rendered text reaches the client as the opening turn's `speechChunk` /
    * `transcript` and is stored on the thread as an `opening` message. Pass
-   * `SILENT_OPENING` for a silent opening turn (ElevenLabs voices only, not Cartesia: see
+   * `SILENT_OPENING` for a silent opening turn (see
    * docs/START-THE-CONVERSATION.md § Choose an opening). `null` clears the phrase.
    * See docs/START-THE-CONVERSATION.md § Personalize the opening. WRITE, idempotent.
    * @param {number} configId @param {string|null} phrase @param {string} ks (admin)
@@ -521,9 +550,11 @@ export class IntellectConfig {
    * `content_type: 'text'`). `prompt` adds rules for the summary model;
    * `analysis` maps output keys to descriptions; `template` is a template over the
    * `analysis` keys; `content_type` is one of {@link SUMMARY_CONTENT_TYPES}.
-   * Every `{{ key }}` in `template` must be an `analysis` key (or `summary` when
-   * `analysis` is unset). A template the server rejects returns 400
-   * `bad_request`. The summary reaches the client as a `summary` message
+   * A `{{ key }}` in `template` is an `analysis` key (or `summary` when
+   * `analysis` is unset), or a variable that every session provides, such as a
+   * request variable. For any other name the SDK logs a warning and sends the
+   * template: in a session without that variable the whole summary fails. A
+   * template the server rejects returns 400 `bad_request`. The summary reaches the client as a `summary` message
    * and is skipped when the thread has no human messages. WRITE, idempotent.
    * @param {number} configId
    * @param {{prompt?:string, analysis?:Record<string,string>, template?:string, content_type?:'text'|'html'|'html_with_js'}|null} config
@@ -565,10 +596,9 @@ export class IntellectConfig {
         if (typeof config.template !== 'string' || !config.template.trim()) {
           throw bad('intellectConfig.setAvatarSummaryConfig: template must be a non-empty Jinja2 string when present.');
         }
-        for (const name of templateVars(config.template)) {
-          if (!analysisKeys.includes(name)) {
-            throw bad(`intellectConfig.setAvatarSummaryConfig: template references "${name}" which is not an analysis key (${analysisKeys.join(', ')}).`);
-          }
+        const extra = [...new Set(templateVars(config.template).filter((name) => !analysisKeys.includes(name)))];
+        if (extra.length) {
+          this._.warn(`intellectConfig.setAvatarSummaryConfig: template references ${extra.map((n) => `"${n}"`).join(', ')}, not an analysis key (${analysisKeys.join(', ')}). Make sure every session provides it: a missing variable breaks the whole summary.`);
         }
       }
     }
@@ -619,40 +649,46 @@ export class IntellectConfig {
   // ─────────────────────────── User properties / structured data forms ───────────────────────────
 
   /**
-   * Set `user_properties_forms`, a LIST of forms
-   * `{callStage, properties:[{key,type}], title?, secondaryTitle?, id?}`, one
-   * per stage. A bare dict is rejected. `title` and `secondaryTitle` (sent as
-   * `secondary_title`) are stored with the form. Read-back forms carry an
-   * integer `id`. An `id` you pass is sent as-is. When you omit it and exactly
-   * one stored form has the same `callStage`, the SDK sends that form's `id`. On read-back,
-   * `id` is the form's position in the list. To remove every form, use {@link clearUserPropertiesForms}.
-   * Types: {@link FORM_FIELD_TYPES}.
-   * WRITE, idempotent. Validates every form (at least one property, valid
-   * stage, valid types, string titles, integer id) before any network call.
-   * Accepts a single form object, which is wrapped into a one-element list.
+   * Set the structured-data forms the agent may ask the user to fill. They are
+   * stored in `initialized_variables.user_properties_forms`. WRITE, idempotent.
+   * The SDK reads the intellect first, replaces the whole list and keeps every
+   * other initialized variable. It validates the forms before any network call
+   * (see {@link buildUserPropertiesForms}). A single form object is wrapped into
+   * a list. To remove every form, use {@link clearUserPropertiesForms}.
+   *
+   * The server gives each form an integer `id`. An `id` you pass is sent as is.
+   * When you omit it, the SDK sends the id of the one stored form with the same
+   * `title` (with no `title`, the same field keys), so an edited form keeps its id.
    * @param {number} configId
-   * @param {object|object[]} forms One form `{callStage, properties:[{key,type}], title?, secondaryTitle?, id?}` or a list of them.
+   * @param {UserPropertiesForm|UserPropertiesForm[]} forms
    * @param {string} ks (admin)
+   * @example
+   * await mgmt.intellectConfig.setUserPropertiesForms(configId, {
+   *   title: 'Book a demo',
+   *   purpose: 'Ask when the user wants a demo.',
+   *   properties: [{ key: 'email', type: 'email', required: true }],
+   * }, adminKs);
    */
   async setUserPropertiesForms(configId, forms, ks) {
     const wire = buildUserPropertiesForms(forms);
     return this.patch(configId, (cur) => {
-      const stored = Array.isArray(cur.user_properties_forms) ? cur.user_properties_forms : [];
-      return {
-        user_properties_forms: wire.map((form) => {
-          if (form.id !== undefined) return form;
-          if (wire.filter((w) => w.call_stage === form.call_stage).length !== 1) return form;
-          const same = stored.filter((s) => s && s.call_stage === form.call_stage);
-          const id = same.length === 1 ? same[0].id : undefined;
-          return Number.isInteger(id) && id >= 0 ? { ...form, id } : form;
-        }),
-      };
+      const vars = initializedVariables(cur);
+      const stored = Array.isArray(vars.user_properties_forms) ? vars.user_properties_forms : [];
+      return { initialized_variables: { ...vars, user_properties_forms: withStoredIds(wire, stored) } };
     }, ks);
   }
 
-  /** Clear `user_properties_forms`. WRITE — idempotent (sets it to null). @param {number} configId @param {string} ks (admin) */
+  /**
+   * Remove every form from `initialized_variables`. The other initialized
+   * variables stay. WRITE, idempotent.
+   * @param {number} configId @param {string} ks (admin)
+   */
   async clearUserPropertiesForms(configId, ks) {
-    return this.patch(configId, { user_properties_forms: null }, ks);
+    return this.patch(configId, (cur) => {
+      const vars = { ...initializedVariables(cur) };
+      delete vars.user_properties_forms;
+      return { initialized_variables: vars };
+    }, ks);
   }
 
   // ─────────────────────────── Client variables / metadata / knowledge ───────────────────────────
@@ -838,45 +874,106 @@ export class IntellectConfig {
 }
 
 /**
- * Validate + build the `user_properties_forms` wire shape, a LIST of
- * `{call_stage, properties:[{key,type}], title?, secondary_title?, id?}` (a
- * bare dict is rejected). `title`, `secondaryTitle` (or `secondary_title`) and
- * `id` are forwarded when given and omitted when `null` or `undefined`.
- * PURE; throws `bad_request` before any network call. A single
- * form object is accepted and wrapped into a one-element list.
- * @param {object|object[]} forms One `{callStage|call_stage, properties:[{key,type}], title?, secondaryTitle?|secondary_title?, id?}` or a list of them.
- * @returns {{id?:number, title?:string, secondary_title?:string, call_stage:string, properties:{key:string,type:string}[]}[]}
+ * The stored `initialized_variables`, or `{}`.
+ * @param {Record<string, unknown>} cfg @returns {Record<string, unknown>}
+ */
+function initializedVariables(cfg) {
+  const v = cfg.initialized_variables;
+  return v && typeof v === 'object' && !Array.isArray(v) ? /** @type {Record<string, unknown>} */ (v) : {};
+}
+
+/** The field keys of a form, order ignored. @param {any} form @returns {string} */
+const formFieldKeys = (form) => JSON.stringify((Array.isArray(form?.properties) ? form.properties : []).map((/** @type {any} */ p) => p?.key).sort());
+
+/**
+ * Give each form without an `id` the id of its stored version: the one stored
+ * form with the same `title`, or with the same field keys when it has no title.
+ * A form keeps no id when the match is not one to one.
+ * @param {UserPropertiesForm[]} forms @param {any[]} stored @returns {UserPropertiesForm[]}
+ */
+function withStoredIds(forms, stored) {
+  const explicit = new Set(forms.map((f) => f.id));
+  const matches = forms.map((form) => (form.id !== undefined ? [] : stored.filter((s) => (form.title !== undefined
+    ? s?.title === form.title
+    : formFieldKeys(s) === formFieldKeys(form)))));
+  return forms.map((form, i) => {
+    const [match, ...others] = matches[i];
+    const id = match?.id;
+    if (others.length || !Number.isInteger(id) || id < 0 || explicit.has(id) || matches.filter((m) => m.includes(match)).length > 1) return form;
+    return { ...form, id };
+  });
+}
+
+/**
+ * An optional string field of a form. `null` and `undefined` mean omitted.
+ * @param {unknown} v @param {string} where @param {number} [max] @returns {string|undefined}
+ */
+function optionalText(v, where, max) {
+  if (v === null || v === undefined) return undefined;
+  if (typeof v !== 'string') throw bad(`${where} must be a string, got ${JSON.stringify(v)}.`);
+  if (max !== undefined && v.length > max) throw bad(`${where} must be at most ${max} characters, got ${v.length}.`);
+  return v;
+}
+
+/** @param {object} obj @param {readonly string[]} allowed @param {string} where */
+function assertKnownKeys(obj, allowed, where) {
+  const extra = Object.keys(obj).find((k) => !allowed.includes(k));
+  if (extra !== undefined) throw bad(`${where}: unknown key "${extra}". Allowed: ${allowed.join(', ')}.`);
+}
+
+/** @param {any} p @param {string} where @returns {UserPropertiesFormField} */
+function buildFormField(p, where) {
+  if (!p || typeof p !== 'object' || typeof p.key !== 'string' || !p.key.trim()) throw bad(`${where}.key must be a non-empty string.`);
+  assertKnownKeys(p, FORM_PROPERTY_KEYS, where);
+  const type = p.type ?? 'text';
+  if (!FORM_FIELD_TYPES.includes(type)) throw bad(`${where}.type must be one of ${FORM_FIELD_TYPES.join(', ')}, got ${JSON.stringify(type)}.`);
+  /** @type {UserPropertiesFormField} */
+  const out = { key: p.key, type };
+  if (p.required !== null && p.required !== undefined) {
+    if (typeof p.required !== 'boolean') throw bad(`${where}.required must be true or false, got ${JSON.stringify(p.required)}.`);
+    out.required = p.required;
+  }
+  for (const k of /** @type {const} */ (['label', 'placeholder', 'section'])) {
+    const v = optionalText(p[k], `${where}.${k}`, MAX_FORM_TEXT);
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Validate and build the `initialized_variables.user_properties_forms` list.
+ * `secondaryTitle` is sent as `secondary_title`. An optional field that is
+ * `null` or `undefined` is left out, so a list you read back is accepted as is.
+ * PURE; throws `bad_request` before any network call: no form, a form with no
+ * field, an unknown key or field type, a repeated `id`, or a text over its
+ * limit. A single form object is wrapped into a list.
+ * @param {UserPropertiesForm|(UserPropertiesForm & {secondaryTitle?:string})|Array<UserPropertiesForm & {secondaryTitle?:string}>} forms
+ * @returns {UserPropertiesForm[]}
  */
 export function buildUserPropertiesForms(forms) {
-  const list = Array.isArray(forms) ? forms : [forms];
-  if (list.length === 0) throw bad('user_properties_forms must be a non-empty list of { callStage, properties:[{key,type}] } (or null via clearUserPropertiesForms).');
+  const list = /** @type {any[]} */ (Array.isArray(forms) ? forms : [forms]);
+  if (list.length === 0) throw bad('user_properties_forms must be a non-empty list of { properties:[{key,type}] } (use clearUserPropertiesForms to remove every form).');
+  const ids = new Set();
   return list.map((form, f) => {
-    if (!form || typeof form !== 'object' || Array.isArray(form)) throw bad(`user_properties_forms[${f}] must be an object { callStage, properties:[{key,type}] }.`);
-    const stage = form.callStage ?? form.call_stage;
-    if (!CALL_STAGES.includes(stage)) throw bad(`user_properties_forms[${f}].callStage must be one of ${CALL_STAGES.join(', ')}, got ${JSON.stringify(stage)}.`);
+    const where = `user_properties_forms[${f}]`;
+    if (!form || typeof form !== 'object' || Array.isArray(form)) throw bad(`${where} must be an object { properties:[{key,type}] }.`);
+    if (form.callStage !== undefined || form.call_stage !== undefined) throw bad(`${where}: callStage is not supported. Say when to ask in purpose.`);
+    assertKnownKeys(form, FORM_KEYS, where);
     const props = form.properties;
-    if (!Array.isArray(props) || props.length === 0) throw bad(`user_properties_forms[${f}].properties must be a non-empty array of { key, type }.`);
-    /** @type {{key:string,type:string}[]} */
-    const properties = props.map((p, i) => {
-      if (!p || typeof p !== 'object' || typeof p.key !== 'string' || !p.key.trim()) throw bad(`user_properties_forms[${f}].properties[${i}].key must be a non-empty string.`);
-      const t = p.type ?? 'str';
-      if (!FORM_FIELD_TYPES.includes(t)) throw bad(`user_properties_forms[${f}].properties[${i}].type must be one of ${FORM_FIELD_TYPES.join(', ')}, got ${JSON.stringify(t)}.`);
-      return { key: p.key, type: t };
-    });
-    /** @type {{id?:number, title?:string, secondary_title?:string, call_stage:string, properties:{key:string,type:string}[]}} */
-    const out = { call_stage: stage, properties };
-    if (form.title != null) {
-      if (typeof form.title !== 'string') throw bad(`user_properties_forms[${f}].title must be a string, got ${JSON.stringify(form.title)}.`);
-      out.title = form.title;
-    }
+    if (!Array.isArray(props) || props.length === 0) throw bad(`${where}.properties must be a non-empty array of { key, type }.`);
+    /** @type {UserPropertiesForm} */
+    const out = { properties: props.map((p, i) => buildFormField(p, `${where}.properties[${i}]`)) };
+    const title = optionalText(form.title, `${where}.title`);
+    if (title !== undefined) out.title = title;
     const secondaryKey = form.secondaryTitle != null ? 'secondaryTitle' : 'secondary_title';
-    const secondary = form[secondaryKey];
-    if (secondary != null) {
-      if (typeof secondary !== 'string') throw bad(`user_properties_forms[${f}].${secondaryKey} must be a string, got ${JSON.stringify(secondary)}.`);
-      out.secondary_title = secondary;
-    }
+    const secondary = optionalText(form[secondaryKey], `${where}.${secondaryKey}`);
+    if (secondary !== undefined) out.secondary_title = secondary;
+    const purpose = optionalText(form.purpose, `${where}.purpose`, MAX_FORM_PURPOSE);
+    if (purpose !== undefined) out.purpose = purpose;
     if (form.id != null) {
-      if (!Number.isInteger(form.id) || form.id < 0) throw bad(`user_properties_forms[${f}].id must be a non-negative integer (the id a read returns), got ${JSON.stringify(form.id)}.`);
+      if (!Number.isInteger(form.id) || form.id < 0) throw bad(`${where}.id must be a non-negative integer (the id a read returns), got ${JSON.stringify(form.id)}.`);
+      if (ids.has(form.id)) throw bad(`${where}.id ${form.id} is used by another form.`);
+      ids.add(form.id);
       out.id = form.id;
     }
     return out;
@@ -935,10 +1032,10 @@ export function auditIntellectConfig(config, ctx = {}) {
     return findings;
   }
 
-  const forms = cfg.user_properties_forms;
+  const forms = /** @type {any} */ (initializedVariables(cfg).user_properties_forms);
   if (Array.isArray(forms) && forms.length > 0) {
     try { buildUserPropertiesForms(forms); } catch (e) {
-      add('error', 'invalid_user_properties_forms', 'user_properties_forms', String(/** @type {any} */ (e)?.detail ?? e), 'Fix the forms with intellectConfig.setUserPropertiesForms.');
+      add('error', 'invalid_user_properties_forms', 'initialized_variables.user_properties_forms', String(/** @type {any} */ (e)?.detail ?? e), 'Fix the forms with intellectConfig.setUserPropertiesForms.');
     }
   }
 

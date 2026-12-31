@@ -82,7 +82,7 @@ Each validates client-side and throws `bad_request` before any network call. See
 
 [^1]: Use `api` and `code` tools here. An `api` tool with `wait_for_response:false` runs without waiting; every other thread-start tool is waited for. The result is not given to the model. A failing tool does not fail the conversation. A thread-start tool never appears as a `tool` segment in the stream.
 
-[^2]: `null` restores the defaults (`analysis: { summary }`, `template: '{{ summary }}'`, `content_type: 'text'`). Every `{{ key }}` in `template` must be an `analysis` key (or `summary` when `analysis` is unset). The SDK rejects a mismatch client-side. A template the server rejects returns 400 `bad_request`. The summary is skipped entirely when the thread has no human messages.
+[^2]: `null` restores the defaults (`analysis: { summary }`, `template: '{{ summary }}'`, `content_type: 'text'`). A `{{ key }}` in `template` is an `analysis` key (or `summary` when `analysis` is unset), or a variable every session provides, such as a request variable. The SDK warns about other names: a missing variable fails the whole summary. A template the server rejects returns 400 `bad_request`. The summary is skipped entirely when the thread has no human messages.
 
 ## Tools
 
@@ -126,7 +126,7 @@ Token rules per method: [operate.md § Threads](operate.md#threads). `threads.pu
 | Get | `POST /v1/thread/get` | `{"id":"UUID"}` |
 | Rename | `POST /v1/thread/update` | `{"id":"UUID","title":"New name"}` |
 | Set analysis | `POST /v1/thread/update` | `{"id":"UUID","thread_metadata":{"analysis":{...}}}`. Shallow merge one level under `analysis`. A key whose value changes fires `analysis_updated`. A patch that changes nothing fires no event. SDK: `mgmt.threads.setAnalysis(id, patch, ks)`. |
-| Clear analysis | `POST /v1/thread/update` | `{"id":"UUID","thread_metadata":{}}`. Clears `analysis`. SDK: `mgmt.threads.clearAnalysis(id, ks)`. |
+| Clear analysis | `POST /v1/thread/update` | `{"id":"UUID","thread_metadata":{"analysis":{"<key>":null}}}` for each key. The keys stay, with `null` values, because an update removes none. It fires `analysis_updated` like any other change. SDK: `mgmt.threads.clearAnalysis(id, ks)` reads the thread, then writes. |
 | Push | `POST /thread/push` (no `v1/` prefix on this route) | `{"id":"UUID","content":"...","request_vars"?:{...},"system_message"?:"..."}`. `delivered:false` in the reply means no live socket is attached. The message is still saved and appears in the Messages list. SDK: `mgmt.threads.push({id,content,request_vars?,system_message?}, ks)`. Push needs an admin key. The SDK throws `wrong_token_scope` for a non-admin token it can recognize, and the server answers 403 to any other non-admin key. An oversized `content`, `request_vars` or `system_message` returns 413 and throws `payload_too_large`. Limits: [operate.md § Size limits](operate.md#size-limits). |
 | Delete | `POST /v1/thread/delete` | `{"thread_ids":["UUID"]}`. See [operate.md § Threads](operate.md#threads) for delete behavior |
 | Transcript | `POST /v1/thread/get_transcripts` | `{"id":"UUID"}` |

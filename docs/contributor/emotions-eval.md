@@ -21,7 +21,7 @@ node scripts/live-eval-emotions.mjs --from out/x/emotions-eval-<stamp>.json   # 
 | `--scenarios` | all | Comma list of scenario ids |
 | `--paths` | all four | `on`, `off`, `avatar-off`, `send` |
 | `--concurrency` | 4 | Turns in flight |
-| `--rate` | 80 | Most turns started per minute. The server allows 100 per minute and answers `rate_limited` above that |
+| `--rate` | 80 | Most turns started per minute. The server allows 100 per minute for a token without `userId`, as this eval uses, and answers `rate_limited` above that |
 | `--max-turns` | 400 | Turn budget. Whole trials are dropped, latest first. The report shows a banner when the plan was cut |
 | `--turn-timeout` | 90 | Seconds before a turn is aborted. The abort closes the connection and the turn stops. The eval passes the abort signal to the stream that `send` uses |
 | `--out` | `out/emotions-eval` | Output folder (git-ignored) |

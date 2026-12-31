@@ -4,7 +4,7 @@
  *
  * Each check rests on behavior `docs/lifecycle/README.md` already states.
  */
-import { hasAgentScope, scopedAgentIds, changedKeysFilter, isAgentCondition } from './lifecycle-rules.js';
+import { hasAgentScope, scopedAgentIds, changedKeysFilter, isAgentCondition, WEBHOOK_ACTIONS } from './lifecycle-rules.js';
 
 /** Insight keys the always-on summary rule writes for every standard conversation. */
 const FREE_KEYS = ['SUMMARY'];
@@ -23,7 +23,7 @@ export const MAX_INSIGHT_SETTINGS_PER_RULE = 20;
  * @property {Array<{id:string, key:string, status?:string}>} insightSettings Every insight setting on the partner.
  * @property {Array<{agentId?:string, id?:string}>} agents Every agent on the partner.
  * @property {Array<{id:string, status?:string, msgParamsMap?:Record<string,{type?:string}>}>|null} [emailTemplates] Every email template. `null` or omitted skips the template checks.
- * @property {Record<string, {user_properties_forms?:unknown}|null>} [intellects] The intellect of each agent, keyed by agent id. `null` means it could not be read. An agent that is missing from the map is not checked.
+ * @property {Record<string, {initialized_variables?:{user_properties_forms?:unknown}|null}|null>} [intellects] The intellect of each agent, keyed by agent id. `null` means it could not be read. An agent that is missing from the map is not checked.
  */
 
 /** @param {any} rule */
@@ -60,10 +60,11 @@ function overlaps(a, b) {
  * | `badge_key_unproduced` | warn | A `badgeId` names an insight key no active rule on those agents writes. |
  * | `email_on_session_ended` | error | `sendInsightEmail` only fires on `analysis_updated`. |
  * | `email_unfiltered` | warn | A `sendInsightEmail` rule on `analysis_updated` has no `changed_keys` filter. |
+ * | `webhook_unfiltered` | warn | A `sendWebhook` or `sendConversationWebhook` rule on `analysis_updated` has no `changed_keys` filter. |
  * | `changed_keys_unproduced` | warn | The `changed_keys` filter waits for a key no active rule on those agents produces. |
  * | `template_missing_or_deleted` | error | The pinned `templateId` does not exist or has `status:'deleted'`. |
  * | `template_tokens_unproduced` | warn | The template or preset needs a key no active rule on those agents produces. |
- * | `dtc_without_forms` | warn | `triggerDtcKai` on an agent whose intellect has no `user_properties_forms`. |
+ * | `dtc_without_forms` | warn | `triggerDtcKai` on an agent whose intellect has no `initialized_variables.user_properties_forms`. |
  * | `rule_operator_never_matches` | warn | An `eventConditions` entry uses `not_empty`, which never matches. |
  * | `rule_disabled` | info | The rule is not active. |
  *
@@ -150,9 +151,9 @@ export function auditLifecycleRules(rules, ctx) {
       for (const id of scope) {
         const intellect = ctx.intellects[id];
         if (!intellect) continue;
-        const forms = intellect.user_properties_forms;
+        const forms = intellect.initialized_variables?.user_properties_forms;
         if (!Array.isArray(forms) || forms.length === 0) {
-          add('warn', 'dtc_without_forms', `Agent ${id} has an intellect with no user_properties_forms, so triggerDtcKai is skipped.`, 'Set user_properties_forms on the intellect, or remove the rule.', { agentId: id });
+          add('warn', 'dtc_without_forms', `Agent ${id} has an intellect with no user_properties_forms, so triggerDtcKai is skipped.`, 'Set the forms with intellectConfig.setUserPropertiesForms, or remove the rule.', { agentId: id });
         }
       }
     }
@@ -171,6 +172,11 @@ export function auditLifecycleRules(rules, ctx) {
           'Add an insight setting with that key to a triggerInsightSettingsKai rule on the same agents, or change badgeId. Keys are case-sensitive.');
       }
       continue;
+    }
+
+    if (WEBHOOK_ACTIONS.includes(action.actionType) && rule.eventType === 'analysis_updated' && !changedKeysFilter(conditions)) {
+      add('warn', 'webhook_unfiltered', 'The rule has no changed_keys filter, so it calls the webhook on every analysis update.',
+        "Add {field:'changed_keys', operator:'has_all', value:['SUMMARY', ...]} to eventConditions. Keep it as is only if you want every update.");
     }
 
     if (action.actionType !== 'sendInsightEmail') continue;

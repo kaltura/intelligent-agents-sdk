@@ -303,6 +303,35 @@ test('lifecycle.update applies the email check only when the patch sets a sendIn
   assert.equal('emailOnEveryUpdate' in ff.calls[1].body, false, 'the option is not sent');
 });
 
+const WEBHOOK_TYPES = ['sendWebhook', 'sendConversationWebhook'];
+const webhookAction = (actionType) => ({ actionType, webhook: { appId: 'app', target: { url: 'https://hook.invalid/x' } } });
+
+test('lifecycle.create and update refuse a webhook rule on analysis_updated without changed_keys, before any network call', async () => {
+  const { mgmt, ff } = harness([
+    { match: 'lifecycle/create', respond: (req) => ({ status: 200, body: { ...RULE, ...req.body } }) },
+    { match: 'lifecycle/update', respond: (req) => ({ status: 200, body: { ...RULE, ...req.body } }) },
+  ]);
+  const refused = (e) => e.code === 'lifecycle_webhook_unfiltered' && e.name === 'KalturaError' && /webhookOnEveryUpdate/.test(e.detail) && /changed_keys/.test(e.detail);
+  for (const actionType of WEBHOOK_TYPES) {
+    const action = webhookAction(actionType);
+    await assert.rejects(() => mgmt.lifecycle.create({ ...EMAIL_BODY, action, eventConditions: AGENT_SCOPE }, ADMIN_KS), refused, actionType);
+    await assert.rejects(() => mgmt.lifecycle.create({ ...EMAIL_BODY, action, eventConditions: AGENT_SCOPE }, ADMIN_KS, { emailOnEveryUpdate: true }), refused, 'the email opt-out does not cover webhooks');
+    await assert.rejects(() => mgmt.lifecycle.update(RULE.id, { action, eventConditions: AGENT_SCOPE }, ADMIN_KS), refused, actionType);
+  }
+  assert.equal(ff.calls.length, 0, 'the check fires before any HTTP call');
+
+  for (const actionType of WEBHOOK_TYPES) {
+    const action = webhookAction(actionType);
+    await mgmt.lifecycle.create({ ...EMAIL_BODY, action, eventConditions: [AGENT_SCOPE[0], KEYS_COND] }, ADMIN_KS);
+    await mgmt.lifecycle.create({ ...EMAIL_BODY, action, eventConditions: AGENT_SCOPE }, ADMIN_KS, { webhookOnEveryUpdate: true });
+    await mgmt.lifecycle.create({ ...EMAIL_BODY, action, eventType: 'session_ended', eventConditions: AGENT_SCOPE }, ADMIN_KS);
+    await mgmt.lifecycle.update(RULE.id, { action, eventConditions: AGENT_SCOPE }, ADMIN_KS, { webhookOnEveryUpdate: true });
+    await mgmt.lifecycle.update(RULE.id, { eventType: 'session_ended', action, eventConditions: AGENT_SCOPE }, ADMIN_KS);
+  }
+  assert.equal(ff.calls.length, 10);
+  assert.ok(ff.calls.every((c) => !('webhookOnEveryUpdate' in c.body)), 'the option is not sent');
+});
+
 test('lifecycle.delete requires confirmPermanent, then deletes by id, returning {removed, success, _meta} (no in-use scan)', async () => {
   const { mgmt, ff } = harness([
     { match: 'lifecycle/delete', respond: () => ({ status: 200, body: { success: true } }) },

@@ -143,12 +143,12 @@ node examples/lifecycle-insights-and-email.mjs
 | Symptom | Cause | Fix |
 |---|---|---|
 | `insightSettings.create` throws `bad_request`: `valueType must be one of...` | `valueType` omitted or not one of the supported types | Add a valid `valueType` to every `InsightSettings` entity |
-| `lifecycle.create` 400s: `action.insightSettingsIds.0 not found` | An id in `insightSettingsIds` doesn't exist, or belongs to a different partner | Create the `InsightSettings` entity first and use the id it returns |
+| `lifecycle.create` throws `invalid_insight_settings`, and `err.detail` says `Insight settings not found for partner <pid>: <ids>` | An id in `insightSettingsIds` doesn't exist, or belongs to a different partner | Create the `InsightSettings` entity first and use the id it returns |
 | A rule references a real `insightSettingsIds` id but that insight never gets extracted | The referenced `InsightSettings` entity has `status:'disabled'` | `mgmt.insightSettings.update(id, {status:'active'}, ks)` |
 | `sendInsightEmail` rule never sends anything, no error at run time | The paired `triggerInsightSettingsKai` rule doesn't produce every key the preset needs | Match Recipe A's `InsightSettings.key` values to the preset's requirements exactly (see the gotcha above). `mgmt.lifecycle.audit(ks)` flags it as `template_tokens_unproduced`. See [Audit your rules](README.md#audit-your-rules) |
 | A `sendInsightEmail` rule attached to `session_ended` does nothing | That action only fires on `analysis_updated` | Change `eventType` to `analysis_updated` |
 | `lifecycle.create` or `update` throws `lifecycle_unscoped` | A `thread` rule has no `object.agent_id` condition (`eq` with an id, or `in` with a non-empty array of ids), so it would run for every agent on the partner | Add `{field:'object.agent_id', operator:'eq', value:'<agent-uuid>'}`, or pass `{ partnerWide: true }` to run on every agent on purpose |
-| `lifecycle.create` or `update` throws `lifecycle_email_unfiltered` | A `sendInsightEmail` rule on `analysis_updated` has no `changed_keys` condition, so it would send on every analysis update | Add `{field:'changed_keys', operator:'has_all', value:['SUMMARY', ...]}`, or pass `{ emailOnEveryUpdate: true }` to send on every update on purpose |
+| `lifecycle.create` or `update` throws `lifecycle_email_unfiltered` or `lifecycle_webhook_unfiltered` | An email or webhook rule on `analysis_updated` has no `changed_keys` condition, so it would act on every analysis update | Add `{field:'changed_keys', operator:'has_all', value:['SUMMARY', ...]}`, or pass `{ emailOnEveryUpdate: true }` (email) or `{ webhookOnEveryUpdate: true }` (webhook) on purpose |
 | `lifecycle.create` 400s on a badge and `err.body.message` talks about the score range | A `type:'boolean'` badge has no `score` | Set `score` on every boolean badge. See [The action types](README.md#the-action-types) |
 | `eventConditions` on `object.agent_id` never matches | The thread was created with a token minted without an agent id | Mint with `mgmt.sessions.createAgentToken({agentId})` |
 | `lifecycle.match` 400s: `eventData.object.user_id: Invalid input...` | A required field missing from the dry-run `object` | Pass `agent_id`, `thread_id`, `user_id` and `origin: 0` together |
@@ -156,7 +156,7 @@ node examples/lifecycle-insights-and-email.mjs
 | `insightSettings.create` throws `bad_request` for a missing `prompt` | Every `InsightSettings` entity needs a `prompt` | See [InsightSettings](README.md#insightsettings-reusable-insight-definitions) |
 | You want to change the built-in `SUMMARY` insight's prompt | No field changes it. See [Every session already gets a SUMMARY](README.md#every-session-already-gets-a-summary-for-free) | Give your own insight settings distinct `key`s and use those instead |
 | A rule saved fine but nothing happens, or you inherited a partner's rules | A setting, template or agent the rule points at was deleted or disabled after it was saved | Run `mgmt.lifecycle.audit(ks)`. Every finding names the rule and the fix. See [Audit your rules](README.md#audit-your-rules) |
-| You create a `triggerDtcKai` rule and expect to pass fields on the action | It takes no caller-supplied fields. See [The action types](README.md#the-action-types) | Configure `intellectConfig.user_properties_forms` on the intellect instead; leave the action `{actionType:'triggerDtcKai'}` |
+| You create a `triggerDtcKai` rule and expect to pass fields on the action | It takes no caller-supplied fields. See [The action types](README.md#the-action-types) | Use `triggerInsightSettingsKai` with one insight setting per field |
 
 ---
 

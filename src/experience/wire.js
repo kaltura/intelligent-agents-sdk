@@ -247,15 +247,44 @@ export function normalizeServerTurn(raw, receivedAt = Date.now()) {
   return { entry: { urls, username, credential }, expiresAt, ttlSec: Number.isFinite(ttlSec) ? ttlSec : null, reason: urls.length ? 'ok' : 'no_host' };
 }
 
+/** The most ICE server URLs one peer gets, across all entries: Firefox warns at 5 or more. */
+const MAX_ICE_URLS = 4;
+
+/** Which transport comes first when URLs are picked. UDP carries media best; TLS passes the most networks. */
+const PRIMARY_ORDER = Object.freeze(['udp', 'tls', 'tcp']);
+const FALLBACK_ORDER = Object.freeze(['tls', 'udp', 'tcp']);
+
+/** @param {string} url @returns {'udp'|'tcp'|'tls'} */
+function transportClass(url) {
+  const key = turnUrlKeys(url)[0] || '';
+  if (key.startsWith('turns:')) return 'tls';
+  return key.endsWith(':udp') ? 'udp' : 'tcp';
+}
+
 /**
- * The ICE server list for one peer. The server's per-session entry comes first, so it wins ties,
- * and the configured entry (`turnServerUrl` with `turnCredentials` or the SDK default) follows as
- * a fallback, so a peer connects whichever one the relay accepts. Both are gathered in parallel.
+ * At most `n` of `urls`: one per transport in `order` first, then the rest. Port 443 wins a tie
+ * (it passes more firewalls). The result keeps the input order.
+ * @param {string[]} urls @param {number} n @param {readonly string[]} order @returns {string[]}
+ */
+function pickUrls(urls, n, order) {
+  const on443 = (/** @type {string} */ u) => Number(/:443:(?:udp|tcp)$/.test(turnUrlKeys(u)[0] || ''));
+  const ranked = [...urls].sort((a, b) => on443(b) - on443(a));
+  const chosen = new Set(order.flatMap((c) => ranked.find((u) => transportClass(u) === c) ?? []).slice(0, n));
+  for (const u of ranked) if (chosen.size < n) chosen.add(u);
+  return urls.filter((u) => chosen.has(u));
+}
+
+/**
+ * The ICE server list for one peer, with at most 4 URLs in total (Firefox warns at 5 or more).
+ * The server's per-session entry comes first, so it wins ties, with up to 3 URLs that cover UDP,
+ * TCP and TLS. The configured entry (`turnServerUrl` with `turnCredentials` or the SDK default)
+ * follows with the rest, as a fallback, so a peer connects whichever one the relay accepts. Both
+ * are gathered in parallel. No URL is in both entries: browsers share one UDP socket per relay
+ * address, so a refused credential would otherwise also block the other one.
  * A server entry with no host uses `turnServerUrl`, unless the caller passed its own credentials, even one field
  * (those belong to the caller's server, which must never get the session's credentials). Caller
- * credentials for a host the server entry doesn't name are used alone, as before. With
- * `fallbackRefused` (the relay refused the configured entry), the server entry is used alone,
- * with all its URLs.
+ * credentials for a host the server entry doesn't name are used alone. With `fallbackRefused`
+ * (the relay refused the configured entry), the server entry is used alone, with up to 4 URLs.
  * @param {{server?: {urls:string[], username:string, credential:string}|null, turnServerUrl?: string, turnCredentials?: {username?:string, credential?:string}, fallbackRefused?: boolean}} [opts]
  * @returns {RTCIceServer[]}
  */
@@ -266,38 +295,17 @@ export function iceServersFor({ server = null, turnServerUrl = '', turnCredentia
   let s = server;
   if (s && !s.urls.length) s = !ownCreds && fallback ? { ...s, urls: fallback.urls } : null;
   if (!s) return fallback ? [fallback] : [];
-  if (!fallback) return [s];
+  const alone = () => [{ ...s, urls: pickUrls(s.urls, MAX_ICE_URLS, PRIMARY_ORDER) }];
+  if (!fallback) return alone();
   if (ownCreds && !s.urls.some((u) => turnHost(u) === turnHost(fallback.urls[0]))) return [fallback];
-  if (fallbackRefused) return [s];
   const same = s.username === fallback.username && s.credential === fallback.credential
     && s.urls.length === fallback.urls.length && s.urls.every((u) => fallback.urls.includes(u));
-  return same ? [s] : splitSharedUdp(s, fallback);
-}
-
-/** Lower-case `host:port` of a plain UDP `turn:` URL (port 3478 when none), or `''`. @param {string} url */
-function udpAddress(url) { return /^turn:(.+:\d+):udp$/.exec(turnUrlKeys(url)[0] || '')?.[1] || ''; }
-
-/**
- * Give each UDP relay address both entries list to one entry only. Browsers share one UDP socket
- * per relay address, and the entry listed first takes every reply from it: when that entry's
- * credentials are refused, the other entry gets no UDP relay and the peer falls back to TCP.
- * The server entry gets port 443 first (it passes more firewalls), then they alternate.
- * TCP and TLS URLs use their own connections, so both entries keep them. Addresses compare by
- * host name: a host spelled another way for the same relay (an IP, another DNS name) is not split.
- * @param {{urls:string[], username:string, credential:string}} s
- * @param {{urls:string[], username:string, credential:string}} fallback
- * @returns {RTCIceServer[]}
- */
-function splitSharedUdp(s, fallback) {
-  const fb = new Set(fallback.urls.map(udpAddress));
-  const shared = [...new Set(s.urls.map(udpAddress).filter((a) => a && fb.has(a)))]
-    .sort((a, b) => Number(b.endsWith(':443')) - Number(a.endsWith(':443')));
-  if (!shared.length) return [s, fallback];
-  const toServer = new Set(shared.filter((_, i) => i % 2 === 0));
-  const keep = (/** @type {typeof s} */ e, /** @type {boolean} */ isServer) => ({
-    ...e, urls: e.urls.filter((u) => { const a = udpAddress(u); return !a || !shared.includes(a) || toServer.has(a) === isServer; }),
-  });
-  return [keep(s, true), keep(fallback, false)];
+  if (fallbackRefused || same) return alone();
+  // One URL slot stays free for the configured entry.
+  const first = { ...s, urls: pickUrls(s.urls, MAX_ICE_URLS - 1, PRIMARY_ORDER) };
+  const used = new Set(first.urls.flatMap((u) => turnUrlKeys(u)));
+  const free = fallback.urls.filter((u) => !turnUrlKeys(u).some((k) => used.has(k)));
+  return [first, { ...fallback, urls: pickUrls(free, MAX_ICE_URLS - first.urls.length, FALLBACK_ORDER) }];
 }
 
 /**

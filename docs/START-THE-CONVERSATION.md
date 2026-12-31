@@ -46,7 +46,6 @@ Trade-offs:
 
 - A scripted opening makes sound about 0.9 s sooner. But the user cannot interrupt it, and a `kickoff` or a typed `speak()` waits until the whole line has been spoken. Keep it to one or two short sentences.
 - `SILENT_OPENING` + `kickoff` starts later, but the first reply is an ordinary model turn: it follows your whole prompt, can use tools, and stops the moment the user talks.
-- `SILENT_OPENING` works on ElevenLabs voices. On a Cartesia voice none of the silent phrases we tried ended the opening turn, so every `speak()` and the kickoff stay held and get no reply. Use a short spoken opening on a Cartesia voice. `mgmt.doctor` flags it as `silent_opening_unsupported_voice`.
 - Do not combine a spoken scripted line with a `kickoff`. The user hears the line, then waits for the kickoff reply. For a preset question, use [§ Open with a preset question](#open-with-a-preset-question).
 
 ## Where the opening phrase lives
@@ -227,7 +226,7 @@ With `micStartMode: 'deferred'` the SDK does not touch the mic at all until you 
 | The kickoff text shows up as a user message | `echo: true`, or an `onBeforeSend` hook added to the text, so the added part surfaces on its own | Use `echo: false` (the default) and put the wording in the kickoff text itself instead of adding it in `onBeforeSend`. |
 | `warning` with code `kickoff_failed` | A guardrail or the disclosure gate rejected the send. `detail` says which. | Fix the guardrail, or call `speak()` yourself after the gate opens. |
 | The agent speaks a scripted line before the kickoff reply | The intellect's `opening_phrase` is not `SILENT_OPENING`, or the intellect has none and the avatar still carries its own `openingPhrase` | `intellectConfig.setOpeningPhrase(configId, SILENT_OPENING, ks)`; clear the avatar's copy with `avatars.update({ id, openingPhrase: null }, ks)`. |
-| The session connects, but no kickoff reply or `speak()` reply comes | The opening is silent and the voice is a Cartesia voice, or the opening is `<blank>` | Run `mgmt.doctor`. On a Cartesia voice, write a short spoken opening. Otherwise set `SILENT_OPENING`: `intellectConfig.setOpeningPhrase(configId, SILENT_OPENING, ks)`. |
+| The session connects, but no kickoff reply or `speak()` reply comes | The opening is `<blank>` | Run `mgmt.doctor`. Set `SILENT_OPENING`: `intellectConfig.setOpeningPhrase(configId, SILENT_OPENING, ks)`. |
 | The agent speaks a default greeting instead of your line | One template branch rendered empty text | Make every branch render text; use `SILENT_OPENING` for a silent branch. |
 | A returning user hears the first-visit greeting after a reconnect or `switchMode('avatar')` | The opening plays on every join | Guard the first-visit branch with `{% if sys__is_new_thread %}`. |
 | A flag branch still plays after you stopped sending the flag | Request variables stay set on the thread | Turn the flag off: [DYNAMIC-DATA-INJECTION.md § The context channel](DYNAMIC-DATA-INJECTION.md#the-context-channel-request-variables). |

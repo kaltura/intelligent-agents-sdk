@@ -1,69 +1,46 @@
 # Collecting structured data from a viewer (`user_properties_forms`)
 
-This page shows how to make an agent ask the viewer for structured, typed data mid-conversation. Examples: a support ticket's category and urgency, a booking's preferred date, a survey rating, or a sales lead's email and phone. It also covers how the SDK renders that request, and how to read the submitted values back.
-
-`user_properties_forms` is a general-purpose "collect typed fields from the viewer" primitive. The fields, the instruction the agent acts on, rendering, and reporting all work identically no matter what the fields represent. The one place this shows up in the SDK's own surface is naming: the method `session.submitStructuredDataForm()` sends the values to the server, over a wire event named `setFormLeadInfo`. Both are named after the feature's most common use case, not its only one.
+This page shows how to make an agent ask the viewer for typed data mid-conversation, and how to answer. Examples: a support ticket's category, a booking's preferred date, a survey rating, or a lead's email and phone.
 
 ## What it is and isn't
 
-You configure `user_properties_forms` once, at [intellect](../README.md#architecture) creation or update, as a list of "stages":
+A form is part of the [intellect](../README.md#architecture) config. It is stored in `initialized_variables.user_properties_forms`, a list of forms:
 
 <!-- nova-target: structured-data-forms-example | Configure structured data forms example -->
 
 ```js
 await mgmt.intellectConfig.setUserPropertiesForms(configId, [
-  { callStage: 'middle', properties: [
-    { key: 'issueCategory', type: 'str' },
-    { key: 'urgency', type: 'str' },
-  ] },
+  {
+    title: 'Open a ticket',
+    purpose: 'Ask when the viewer reports a problem.',
+    properties: [
+      { key: 'issueCategory', label: 'Category', required: true },
+      { key: 'contactEmail', type: 'email', section: 'Contact' },
+    ],
+  },
 ], adminKs);
 ```
 <!-- /nova-target -->
 
-`callStage` (sent as `call_stage`) is one of `start` / `middle` / `end` (`CALL_STAGES` in `src/management/intellect-config.js`). Each property is `{key, type}`.
+The call replaces the list of forms. Every other key in `initialized_variables` stays. You can pass one form object or an array.
 
-| Form field | Behavior |
+| Form key | Behavior |
 |---|---|
-| `title`, `secondaryTitle` | Optional. Stored with the form. `secondaryTitle` is sent as `secondary_title`. |
-| `id` | Read-back forms carry an integer `id`. An `id` you pass is sent as-is. When you omit it and exactly one stored form has the same `callStage`, the SDK sends that form's `id`. On read-back, `id` is the form's position in the list (0, 1, ...), whatever `id` you sent. |
-| `type` | One of `FORM_FIELD_TYPES`, in two groups (below). |
+| `properties` | Required. At least one field. |
+| `title`, `secondaryTitle` | Optional. The server has a default for each. `secondaryTitle` is sent as `secondary_title`. |
+| `purpose` | Optional, up to 1000 characters. What the form is for and when to ask. The agent uses it to choose when to show the form. |
+| `id` | Set by the server. An `id` you pass is sent as is. When you omit it, the SDK sends the `id` of the one stored form with the same `title` (with no `title`, the same field keys). |
 
-| Type kind | Values |
+| Field key | Behavior |
 |---|---|
-| Base types (`ARG_TYPES`, shared with tool args) | `str`, `int`, `float`, `bool`, `list`, `dict` |
-| Form-only types, the default renderer's input hints (see "How the form is rendered" below) | `email`, `phone`, `text` |
+| `key` | Required. The name the value is saved under. |
+| `type` | One of `FORM_FIELD_TYPES`: `text` (default), `email`, `number`, `phone`, `date`, `checkbox`. |
+| `label`, `placeholder`, `section` | Optional, up to 200 characters. Fields with the same `section` are grouped. |
+| `required` | Optional boolean. |
 
-`buildUserPropertiesForms()` accepts any type in `FORM_FIELD_TYPES`. It validates before any network call and throws `bad_request` on an invalid stage, an empty `properties` array, an unknown type, a non-string `title` or `secondaryTitle`, or a bad `id`.
+`buildUserPropertiesForms()` checks the list before any network call and throws `bad_request`. It refuses unknown keys, unknown types, a repeated `id`, and `callStage` (say when to ask in `purpose`).
 
 To remove every form, call `mgmt.intellectConfig.clearUserPropertiesForms(configId, adminKs)`. `setUserPropertiesForms` with an empty list throws `bad_request`.
-
-You can pass one form object or an array of several. Each stage gets its own field set. For example, ask for a booking date early and a payment preference later, or an email early and a phone number later, in the same conversation.
-
-## What configuring a stage actually does
-
-Each configured stage becomes an instruction for that conversation. When the stage arrives, the agent asks for exactly that stage's fields, in addition to its normal spoken reply. Your app receives the request as a client tool call ([below](#what-your-app-receives)). Two consequences:
-
-- **Timing is approximate.** The model interprets `call_stage` as a general instruction, not a deterministic trigger. A `start` stage can fire on the very first turn. Treat the stage as a signal for when the form appears, not an exact turn number.
-- **Pre-fill is real.** If the agent has already heard a value for a configured field earlier in the conversation (e.g. the viewer mentioned their preferred date in passing), it attaches a `known_value` to that field. Your form should pre-fill it rather than ask again.
-
-The form arrives with a default heading. To show your own copy (e.g. "Tell us about your issue" on a support form), replace the descriptor's `data.title` before you mount it.
-
-## What's possible / what's not
-
-**Possible:**
-
-- Multiple stages (`start`/`middle`/`end`), each with its own field list. Each list can be any shape of structured data, not just contact info.
-- The field types in `FORM_FIELD_TYPES`: six base types plus `email`, `phone` and `text`.
-- A `required` flag and a `description` per field when the incoming form carries them. The default renderer maps them to `aria-required`/`aria-describedby`.
-- Model-side pre-fill (`known_value`) from information already in the transcript.
-- Reporting the collected values: send them to the agent with `speak()` or `updateRequestVars()`. `session.submitStructuredDataForm(values)` does not reach the agent ([§ Reading back](#reading-back-what-the-viewer-submitted)). All of these work for any field shape.
-
-**Not possible / not designed for:**
-
-- No conditional logic beyond the model's own judgment. There's no "only ask if X wasn't already provided" you can express declaratively.
-- No precise timing control. `call_stage` is an instruction the model interprets, not a deterministic trigger pinned to a specific turn number.
-- Not a general dynamic-form builder. It's a flat list of typed fields per stage, not richer patterns (multi-step wizards, validation rules, fields dependent on other fields).
-- Not tunable per session. You author `user_properties_forms` once at provisioning time through the SDK's intellect configuration (`mgmt.intellectConfig`).
 
 ## What your app receives
 

@@ -40,7 +40,9 @@ export class Application {
    * KS. Pass either a WIDGET KS (sessions.createWidgetToken) or a per-user AGENT KS minted on your server
    * (sessions.createAgentToken with `userId`, so each user gets their own
    * threads). Returns the live runtime endpoints + a conversation KS:
-   *   {partnerId, ks, conversationManagerUrl, srsBaseUrl, turnServerUrl, avatars[], widgetConfig?, embedConfig?}
+   *   {partnerId, ks, conversationManagerUrl, srsBaseUrl, turnServerUrl, avatars[], widgetConfig?, embedConfig?, agentDescription?, agentIdentifiesAs?}
+   * `agentDescription` is the agent's `description`. `agentIdentifiesAs` is the
+   * intellect's `name` prompt: absent without one, and it can lag a rename by 5 minutes.
    * The returned `ks` answers as the agent, keeps entitlement ON and keeps the
    * input KS's user identity. Hand it to {@link KalturaAvatarSession}. Returned verbatim, no SDK-side transform:
    * `avatars[].previewImageUrl`/`loadingVideoUrl` are raw backend asset URLs
