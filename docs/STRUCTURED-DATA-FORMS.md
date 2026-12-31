@@ -77,11 +77,11 @@ The agent asks for a form by calling a client tool named `show_user_properties_f
 Draw the form, then answer the call with the values, keyed by field `key`. Answer `null` to skip:
 
 ```js
-import { renderUserPropertiesForm, mountWidget } from '@kaltura/intelligent-agents/experience/genui';
+import { DEFAULT_RENDERERS, mountWidget } from '@kaltura/intelligent-agents/experience/genui';
 
 session.onToolCall('show_user_properties_form', (args, call) => {
   const id = call.toolMetadata.id;
-  mountWidget(renderUserPropertiesForm(call.toolMetadata.args), panel, {
+  mountWidget(DEFAULT_RENDERERS['user-properties-form'](call.toolMetadata.args), panel, {
     replace: true,
     onAction: async (action, { values }) => {
       if (action !== 'submit') return;
