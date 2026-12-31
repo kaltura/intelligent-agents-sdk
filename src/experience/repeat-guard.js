@@ -25,6 +25,12 @@ export class RepeatGuard {
     if (quietForMs >= REPEAT_PAUSE_MS) this._runs.clear();
   }
 
+  /** The user tapped or clicked. This holds even when text was sent a moment before, so no reply has to start first. */
+  userActed() {
+    this._runs.clear();
+    this._sent = false;
+  }
+
   /** A new request starts. With no text sent for it, it is the user's own. */
   newRequest() {
     if (!this._sent) this._runs.clear();

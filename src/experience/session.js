@@ -1831,6 +1831,7 @@ export class KalturaAvatarSession extends Emitter {
     this._awaitTapReply();
     this._armBrainWatchdog();
     this._armResponsePending();
+    this._repeatGuard.userActed();
     this._turnMonitor.sent(); this._turnBoundary.sent();
     this.emit('tapToTalkEnded', {});
   }
@@ -2587,6 +2588,7 @@ export class KalturaAvatarSession extends Emitter {
     this._requireConnected('notifyHtmlElementClick');
     this._touchActivity();
     this._socket.emit('onHtmlElementClick', sanitizeJson(info || {}));
+    this._repeatGuard.userActed();
     this._turnMonitor.sent(); this._turnBoundary.sent();   // a click the agent answers is a request, like typed text
   }
 

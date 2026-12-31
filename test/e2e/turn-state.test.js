@@ -409,6 +409,13 @@ test('repeat guard: a click starts the count over', async () => {
   assert.deepEqual(await repeat({ rounds: 60, between: clicks }), { ran: 60, spirals: [] });
 });
 
+test('repeat guard: a click or tap right after speak(), before the reply starts, still starts the count over', async () => {
+  const clicked = async (o) => { await typed(o); if (o.i % 20 === 19) o.session.notifyHtmlElementClick({ htmlText: 'Next' }); };
+  assert.deepEqual(await repeat({ rounds: 60, between: clicked }), { ran: 60, spirals: [] });
+  const tapped = async (o) => { await typed(o); if (o.i % 20 === 19) { o.session._tapToTalkActive = true; o.session.endTapToTalk(); } };
+  assert.deepEqual(await repeat({ rounds: 60, between: tapped }), { ran: 60, spirals: [] });
+});
+
 test('repeat guard: hardToolSpiralLimit sets it and 0 turns it off', async () => {
   assert.equal((await repeat({ rounds: 20, between: typed, cfg: { hardToolSpiralLimit: 5 } })).ran, 5);
   assert.equal((await repeat({ rounds: 50, between: typed, cfg: { hardToolSpiralLimit: 0 } })).ran, 50);
