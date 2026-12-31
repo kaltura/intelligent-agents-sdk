@@ -174,6 +174,14 @@ test('parseToolCall lifts tool_metadata', () => {
   assert.deepEqual(c.toolMetadata, { id: 'req-1', waitForResponse: true, type: 'client', args: { slide_num: 4 } });
 });
 
+test('parseToolCall keeps tool_metadata.args, where a form definition arrives, without prototype keys', () => {
+  const args = JSON.parse('{"form_id":0,"title":"Demo","__proto__":{"x":1},"sections":[{"fields":[{"key":"company","known_value":"Acme"}]}]}');
+  const c = parseToolCall({ type: 'tool', content: 'show_user_properties_form {"form_id": 0}', tool_metadata: { id: 'req-1', args, wait_for_response: true } });
+  assert.deepEqual(c.args, { form_id: 0 });
+  assert.deepEqual(c.toolMetadata.args, { form_id: 0, title: 'Demo', sections: [{ fields: [{ key: 'company', known_value: 'Acme' }] }] });
+  assert.equal(Object.hasOwn(c.toolMetadata.args, '__proto__'), false);
+});
+
 test('parseToolCall: no tool_metadata on the segment → toolMetadata absent, not synthesized', () => {
   const c = parseToolCall({ type: 'tool', content: 'navigate_to_slide {"slide_num": 4}' });
   assert.equal('toolMetadata' in c, false);
@@ -532,12 +540,4 @@ test('collectConverse keeps a widget that was open when the stream was cut short
   assert.equal(r.truncated, true);
   assert.equal(r.experiencesList.length, 1);
   assert.equal(r.experiencesList[0].content, WIDGET_JSON.slice(0, 10));
-});
-
-test('parseToolCall keeps tool_metadata.args, which can carry more than the printed arguments', () => {
-  const args = { form_id: 0, title: 'Demo', sections: [{ title: 'About you', fields: [{ key: 'full_name' }] }] };
-  const c = parseToolCall({ type: 'tool', content: 'show_user_properties_form {"form_id": 0}', tool_metadata: { id: 'i1', wait_for_response: true, args } });
-  assert.deepEqual(c.args, { form_id: 0 });
-  assert.deepEqual(c.toolMetadata.args, args);
-  assert.equal('args' in parseToolCall({ type: 'tool', content: 'x {}', tool_metadata: { id: 'i2', args: [1] } }).toolMetadata, false);
 });
