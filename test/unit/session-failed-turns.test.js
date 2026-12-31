@@ -9,7 +9,7 @@ import { FakeSocket, scriptHappyPath, textsEntered } from '../fakes/socket.js';
 import { FakeRTCPeerConnection, FakeVideoEl, FakeMediaStreamCtor, fakeGetUserMedia } from '../fakes/rtc.js';
 
 const CONV_KS = 'djJ8' + Buffer.from('v2|123|geniegpcid:1222').toString('base64url');
-const settle = () => new Promise((r) => setImmediate(r));
+const settle = () => new Promise((r) => globalThis.setImmediate(r));
 
 /** A connected session, past its opening line. */
 async function connected({ tap = false, cfg = {} } = {}) {

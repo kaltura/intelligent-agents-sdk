@@ -112,16 +112,18 @@ Descriptor: `{kind:'external-video', data:{url, embedUrl, title, provider, poste
 
 ### 8. user-properties-form (`renderUserPropertiesForm`): structured data collection
 
-Fields come from `model.fields`, `model.properties`, or `model.items`. A field without a `key` is dropped. Each field:
+Fields come from `model.sections[].fields` (the `show_user_properties_form` tool call), `model.fields`, `model.properties`, or `model.items`. A field without a `key` is dropped. Each field:
 
 | Field | Source keys (model) | Constraint |
 |---|---|---|
 | `key` | `key`, `name` | ≤200 chars |
-| `type` | `type` (lowercased) | validated against `{str,int,float,bool,list,dict,email,phone,text}`; unknown → `'str'` |
+| `type` | `type` (lowercased) | validated against `{str,int,float,bool,list,dict,email,phone,text,number,date,checkbox}`; unknown → `'str'` |
 | `label` | `label`, `prompt`, `key` | ≤300 chars |
-| `knownValue` | `knownValue`, `known_value` | ≤1000 chars. A value the model already extracted, for pre-fill |
+| `knownValue` | `knownValue`, `known_value`, `value` | ≤1000 chars. A value the model already extracted, for pre-fill |
 | `required` | `required` | `true` only when `required === true` |
 | `description` | `description`, `help` | ≤500 chars |
+| `placeholder` | `placeholder` | ≤300 chars |
+| `section` | the section's `title`, `section` | ≤300 chars. `mountWidget` draws a heading where it changes |
 
 `required`/`description` let a host wire `aria-required`/`aria-describedby`/`inputmode`.
 
@@ -133,7 +135,7 @@ Form level:
 | `secondaryTitle` | `secondary_title`, `secondaryTitle` | ≤300 chars, default `''`. Shown under the title when not empty |
 | `formId` | `form_id`, `formId` | A non-negative integer (`0` is valid) or a digit string of 1 to 9 digits, which becomes a number. Anything else is `null`. Sent back in the submit payload |
 
-Descriptor: `{kind:'user-properties-form', data:{title, secondaryTitle, formId, fields:[{key, type, label, knownValue, required, description}]}}`.
+Descriptor: `{kind:'user-properties-form', data:{title, secondaryTitle, formId, fields:[{key, type, label, knownValue, required, description, placeholder, section}]}}`.
 - **Report back:** on `submit`, send the values to the agent with `speak()` or `updateRequestVars()`. `session.submitStructuredDataForm(values)` does not reach the agent ([details](../STRUCTURED-DATA-FORMS.md#reading-back-what-the-viewer-submitted)). For a durable path that skips `user_properties_forms`, see [Structured data forms](../STRUCTURED-DATA-FORMS.md).
 - For the full picture, see [../STRUCTURED-DATA-FORMS.md](../STRUCTURED-DATA-FORMS.md) and [../EXTERNAL-API-INTEGRATIONS.md](../EXTERNAL-API-INTEGRATIONS.md). They cover configuration, reading back what the viewer submitted, and how to deliver the collected data somewhere durable.
 

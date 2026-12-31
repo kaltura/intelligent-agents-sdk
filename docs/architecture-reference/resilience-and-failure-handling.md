@@ -170,6 +170,7 @@ The connect-time keys (`overall`, `joinRoom`, and the rest) are in [Connection &
 | Plan/tier exceeded | `throwToExceededTier` | Fails with `tier_exceeded`. |
 | Connect hangs | Per-step timeouts and the 30 s deadline | `connect()` rejects with `timeout` and `error.phase`. See the [connect sequence](connection-and-handshake.md#full-connect-sequence-state-machine-order). |
 | Tool reply gets no answer | 15 s deadline | `respondToTool()` returns `{ok:false, reason:'timeout'}`. The call stays pending, so you can retry. The first reply may still have arrived, so make the tool's side effect safe to repeat. |
+| A reply fails | `error` segment | `turnFailed {speechId, error}` on the avatar session. The wait ends and held text is sent. Offer a retry. |
 | Agent stalls mid-conversation | Watchdog | `brainStalled`, repeating every `brainStallMs` (default 12000) until output lands. |
 | Tool-call spiral (same command retried with no narration) | Two-tier circuit breaker | Soft signal (`toolSpiralDetected`), then a hard cold reconnect. See [Tool-call spiral](#tool-call-spiral). |
 | Reply text arrives but no audio starts | Turn monitor | `warning` `speech_not_started`. See [Turn warnings](#turn-warnings). |

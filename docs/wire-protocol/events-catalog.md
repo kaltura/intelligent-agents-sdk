@@ -15,8 +15,8 @@ Direction: `→` the client emits, `←` the server emits. This catalog lists th
 | `asr-webrtc-offer` | `{ offer:{type,sdp}, is_reconnect }` | SDP offer for the mic uplink. `is_reconnect` is `true` when the SDK renegotiates after an ICE failure. Awaits `asr-webrtc-answer`. |
 | `asr-webrtc-ice-candidate` | `{ candidate:{candidate,sdpMLineIndex} }` | Trickle a local ICE candidate for the ASR peer. |
 | `approvedPermissions` | `{ room }` | Mic and video are ready. **Starts the opening greeting.** |
-| `onTextEntered` | `{ text, isFinal, isSpeechStart? }` | **Drive the avatar by text** instead of voice. The text is treated like a spoken transcript. `isFinal:false` marks a partial. `isSpeechStart:true` with `text:''` is the barge-in marker: it interrupts the avatar mid-sentence, and does nothing if the avatar is idle. `speak()` sends the marker first and then the real text. `interrupt()` sends the marker alone. HTTP `/assistant/converse` is a separate stateless chat that never reaches the avatar's speech engine, so the avatar stays silent if you use it to inject text. |
-| `debug_text_entered` | `{ text, isFinal }` | A mirror of the final `onTextEntered`, sent by `speak()` only when the session was constructed with debug mode on. |
+| `onTextEntered` | `{ text, isFinal, isSpeechStart? }` | **Drive the avatar by text** instead of voice. The text is treated like a spoken transcript. `isFinal:false` marks a partial. `isSpeechStart:true` with `text:''` is the barge-in marker: it interrupts the avatar mid-sentence, and does nothing if the avatar is idle. `speak()` sends the marker first and then the real text. `interrupt()` sends the marker alone. Tap-to-talk mode differs, see [below](#tap-to-talk-in-detail). HTTP `/assistant/converse` is a separate stateless chat that never reaches the avatar's speech engine, so the avatar stays silent if you use it to inject text. |
+| `debug_text_entered` | `{ text, isFinal }` | A mirror of the final `onTextEntered`, sent by `speak()` only when the session was constructed with debug mode on. Sent alone, it gets no reply. |
 | `tapToTalkStart` / `tapToTalkEnd` | `{}` | Push-to-talk capture window, sent by `startTapToTalk()` / `endTapToTalk()`. See below. |
 | `setTapToTalkMode` | `{ enabled }` (boolean) | Switch the session between tap-to-talk (`true`) and open mic (`false`). Sent by `setTapToTalkMode(enabled)`. The reply is `showTapToTalkButton` or `hideTapToTalkButton`. |
 | `muteUser` / `unmuteUser` | `{}` | The `micEnabled` setter notifies the server of a mic mute or unmute. The mute itself is client-side (`track.enabled`). The payload has no data. |
@@ -28,11 +28,11 @@ Direction: `→` the client emits, `←` the server emits. This catalog lists th
 | `userScreenShareShot` | `{ data }` (ArrayBuffer, JPEG) | A screen-share still for vision analysis, sent by `startScreenShare()` every `intervalMs` (default 2000 ms) or once by `sendScreenShot()`. Needs `isScreenShareEnabled` in [`clientConfiguration`](client-configuration.md#7-clientconfiguration-fields-per-session-agent-config). |
 | `onHtmlElementClick` / `setFormLeadInfo` | `{ htmlText }` / `{ …fields }` | GenUI and structured-data-form callbacks, sent by `notifyHtmlElementClick(info)` and `submitStructuredDataForm(values)`. `setFormLeadInfo` sends the values to the server. The agent does not see them. |
 
-#### `tapToTalkStart`/`tapToTalkEnd` in detail
+#### Tap-to-talk in detail
 
 `endTapToTalk()` ends the capture window, and the resulting turn arrives through `agentTurnToTalk` like any open-mic turn.
 
-**Do not use this pair for typed-text barge-in.** Wrapping `onTextEntered` in it creates a duplicate turn.
+**Typed text.** In tap-to-talk mode send it inside the pair: `tapToTalkStart`, marker, text, `tapToTalkEnd`. An empty pair interrupts the reply. `speak()` and `interrupt()` do both, and `speak()` holds a new text while the last turn has no spoken reply. In open mic never wrap text: it creates a duplicate turn.
 
 **Use it only while the session is in tap-to-talk mode:** an agent configured with `isTapToTalk: true`, or after `setTapToTalkMode(true)`. Mixing tap-to-talk with open-mic turn-taking is unreliable. The SDK enforces this: `startTapToTalk()` throws `capability_disabled` unless `capabilities.tapToTalk` is set.
 
@@ -80,10 +80,10 @@ These fire once `approvedPermissions` is sent. Many payloads carry a `speechId`,
 | `agent_raw_text` | `{ speechId, turnId, delta:"<JSON string>" }` | The agent's streaming output. `delta` is a JSON string. Parse it ([§4e](#4e-agent_raw_textdelta-the-agent-stream-parsed)). |
 | `agent_start_speech` | `{ speechId, turnId, isNewTurn }` | A new speech segment begins. `isNewTurn` is `false` when the new text repeats or extends the previous text (a correction or extension of what the user just said, a question asked again, and the first reply after an opening), and `true` otherwise. It does not tell a new reply from a continuation. The SDK's turn timing does not rely on it: it starts a new turn for every new `speechId`. The SDK re-emits the frame as `turnStart { speechId, turnId, isNewTurn, serverIsNewTurn }`, where `isNewTurn` is the SDK's own value and `serverIsNewTurn` is this flag. See [New request or continuation](end-to-end-turn.md#8-end-to-end-turn-what-fires-in-order). |
 | `agent_end_turn` | `{ speechId, turnId }` | The agent's turn is complete. The SDK emits `turnEnd { speechId, turnId }`. |
-| `generatingSpeech` | `{ text, speechId }` | **Clean sentence text** the avatar will speak, with authoritative word spacing. Arrives before audio. |
+| `generatingSpeech` | `{ text, speechId }` | **Clean sentence text** the avatar will speak, with authoritative word spacing. Arrives before audio. The SDK reports an exact repeat (same `speechId` and text) once. |
 | `stvSpeechChunk` | `{ text, speechId, durationMs }` | **Server-timed caption chunk** with its exact duration. Arrives about 400 ms before the audio plays, so add a display delay of about 400 ms to sync. Empty sentinels (`text:""`, `durationMs:1`) are filtered. |
 | `stvStartedTalking` | `{}` | Audio generation begins (`isAgentTalking = true`). Playback follows about 400 ms later. Do not use it to trigger captions. |
-| `stvFinishedTalking` | `{ agentContent:"<full spoken text>" }` | The avatar finished a turn. The SDK emits `avatarStopTalking`. Reset caption buffers on **this** event, not on `stvStartedTalking`. |
+| `stvFinishedTalking` | `{ agentContent:"<full spoken text>" }` | The avatar finished a turn. The SDK emits `avatarStopTalking`. `agentContent` is empty after an empty tap, a reply with no audio and a spoken opening (the SDK fills in the opening's text). Reset caption buffers on **this** event, not on `stvStartedTalking`. |
 | `stvFinishedGenerating` | `{ speechId }` | Speech generation for `speechId` finished (generation is not playback end). The SDK emits `turnEnd { speechId }` with no `turnId`. |
 | `agentTurnToTalk` | `{ userTranscription? }` | The user's turn finished and the agent takes over. `userTranscription` is present only when the turn came from user speech, and it arrives after the first `generatingSpeech` of the reply. The SDK emits it as `transcript {type:'user', speechId}`, with the reply's `speechId` ([order](end-to-end-turn.md#8-end-to-end-turn-what-fires-in-order)). |
 | `agentInterrupted` | `{}` | Barge-in. The user spoke, or sent the `onTextEntered { isSpeechStart:true }` marker, and cut the avatar off mid-sentence. |
@@ -137,7 +137,8 @@ The set of `type` values is open-ended. Ignore types you don't handle.
 | `think` | "Preparing to answer…". Start and end bracket the thinking phase. The final `think` carries `isFinal:true`. |
 | `tool` / `tool_response` | A tool call and its result. `content` of a `tool` segment is `"<toolName> <json-args>"` (for example `navigate_to_slide {"slide_num": 4}`). See [below](#three-kinds-of-tool-segments). |
 | `unisphere-tool` | A structured-experience block. The first segment carries `metadata:{widgetName, runtimeName}`. Known runtimes include `followups-tool` and `flashcards-tool`. See [§7](client-configuration.md#structured-experiences-force_experience--unisphere-tool). |
-| `error` | Agent or runtime error (`isFinal:true`). |
+| `error` | Agent or runtime error (`isFinal:true`). The avatar session emits `turnFailed {speechId, error}`. No `stvFinishedTalking` follows. |
+| `keepalive` | Sent while a client tool waits. Ignore it. |
 | `interruption` / `user-interruption` | `interruption` carries an OAuth consent redirect (`metadata.subtype:"oauth_required"`, see [below](#oauth-consent-redirect-interruption--subtypeoauth_required)). `user-interruption` is an unrelated user barge-in, never an OAuth event, even if it carries a matching `subtype`. |
 | `avatar`, `avatar-filler` | Spoken text for the avatar. |
 | `share` | `{canShare:bool}`. `segmentStart` and `segmentEnd` together mean the message is complete. |
@@ -222,7 +223,7 @@ Authorization: KS <conversation ks>
 | `{ ok: false, reason: 'http_error', status }` | The POST returned 4xx or 5xx. The call stays pending, so you can retry with the same `id`. |
 | `{ ok: false, reason: 'timeout' }` | The POST got no answer in 15 s. The call stays pending, so you can retry with the same `id`. |
 
-It throws `invalid_state` when the session is not connected, on a network failure, and `bad_request` for an empty `id` or a `response` that is not a plain object. See [CLIENT-COMMANDS.md](../CLIENT-COMMANDS.md) for the app-level contract (`onToolCall` → `respondToTool`).
+It throws `invalid_state` when the session is not connected, on a network failure, and `bad_request` for an empty `id` or a `response` that is not a plain object or `null`. `null` skips: the agent learns that nothing was submitted. See [CLIENT-COMMANDS.md](../CLIENT-COMMANDS.md) for the app-level contract (`onToolCall` → `respondToTool`).
 
 > `init_response` is a WebSocket-only event. It arrives as the `delta` of the first `agent_raw_text` event (carrying `openingPhrase`, `threadId` and `messageId`). It never appears in an `/assistant/converse` HTTP stream. `openingPhrase` is the intellect's `opening_phrase`, rendered for this session (a template over `request_vars` and `sys__*`). With a silent opening phrase (`SILENT_OPENING`) the opening turn still fires `stvStartedTalking` and `stvFinishedTalking` (under 0.5 s apart) but no audible speech, and the SDK surfaces that turn as `SILENT_OPENING_LABEL` (`[silence]`) on `transcript`, `speechChunk` and `avatarStopTalking`. A configured `kickoff` is sent on that `stvFinishedTalking`, and its first `think` delta fires `responsePending`. See [START-THE-CONVERSATION.md](../START-THE-CONVERSATION.md).
 

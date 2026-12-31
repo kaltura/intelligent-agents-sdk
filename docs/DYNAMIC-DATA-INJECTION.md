@@ -128,7 +128,8 @@ A bracketed tag like `[SECTION CHANGE]` is not a wire-level feature. It's a conv
 
 | Agent is... | `speak()` does |
 |---|---|
-| Idle, or still thinking about the last turn | Sends now. Text sent while it's thinking merges into that turn. |
+| Idle, or still thinking about the last turn (open mic) | Sends now. Text sent while it's thinking replaces that turn. To send both messages, put them in one `speak()`. |
+| In tap-to-talk mode, and the last typed or tapped turn has no spoken reply yet | Holds the text, then sends it when that reply starts to talk, or ends without talking. |
 | Talking a normal reply | Sends now. The avatar stops mid-sentence and answers the new text (barge-in). |
 | In a turn typed text can't interrupt: its opening line right after `connect()`, its replayed line after `resume()`, or its own "are you still there?" check-in | Holds the text, then sends it the instant that turn ends. |
 

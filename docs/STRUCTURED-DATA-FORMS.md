@@ -41,12 +41,12 @@ You can pass one form object or an array of several. Each stage gets its own fie
 
 ## What configuring a stage actually does
 
-Each configured stage becomes an instruction for that conversation. When the stage arrives, the agent asks for exactly that stage's fields, in addition to its normal spoken reply. Your app receives the request as a form widget (see below). Two consequences:
+Each configured stage becomes an instruction for that conversation. When the stage arrives, the agent asks for exactly that stage's fields, in addition to its normal spoken reply. Your app receives the request as a client tool call ([below](#what-your-app-receives)). Two consequences:
 
 - **Timing is approximate.** The model interprets `call_stage` as a general instruction, not a deterministic trigger. A `start` stage can fire on the very first turn. Treat the stage as a signal for when the form appears, not an exact turn number.
 - **Pre-fill is real.** If the agent has already heard a value for a configured field earlier in the conversation (e.g. the viewer mentioned their preferred date in passing), it attaches a `known_value` to that field. Your form should pre-fill it rather than ask again.
 
-The form arrives with a default heading. To show your own copy (e.g. "Tell us about your issue" on a support form), render the widget yourself and replace the descriptor's `data.title`; see "How to customize or style the form" below.
+The form arrives with a default heading. To show your own copy (e.g. "Tell us about your issue" on a support form), replace the descriptor's `data.title` before you mount it.
 
 ## What's possible / what's not
 
@@ -65,51 +65,62 @@ The form arrives with a default heading. To show your own copy (e.g. "Tell us ab
 - Not a general dynamic-form builder. It's a flat list of typed fields per stage, not richer patterns (multi-step wizards, validation rules, fields dependent on other fields).
 - Not tunable per session. You author `user_properties_forms` once at provisioning time through the SDK's intellect configuration (`mgmt.intellectConfig`).
 
-## How the SDK handles it: two observation points, one descriptor
+## What your app receives
 
-The model's form emission reaches your app through **one of two equivalent paths**, both normalized to the same shape by the SDK:
+The agent asks for a form by calling a client tool named `show_user_properties_form`, on the live session and in chat. A form is shown once per conversation, also after a skip.
 
-1. **The tool-call path**: the model's first emission of the form arrives as a `show_widget`-style tool call with `kind: "user_properties_form"`, parsed via `collectConverse()`/`parseToolCall` (headless/HTTP converse).
-2. **The unisphere-tool segment path**: on the live avatar socket, it arrives as a `unisphere-tool` segment with `metadata.runtimeName: "user-properties-form-tool"` (one of the nine first-class runtimes, see [GENUI-REFERENCE.md](GENUI-REFERENCE.md)).
+| Where | What you get |
+|---|---|
+| `call.args` | `form_id`, and `known_values` when the agent already heard some |
+| `call.toolMetadata.args` | The form to draw: `form_id`, `title`, `secondary_title`, and `sections` of `{title, fields}`. Each field has `key`, `label`, `type` and `required`, and `placeholder` and `known_value` when set |
 
-Both are routed to `ExperienceRenderer` (`src/experience/genui/renderer.js`), which `normalizeRuntime()`s the runtime name (stripping a trailing `-tool`) and calls the registered renderer. By default that's `renderUserPropertiesForm()` (`src/experience/genui/renderers/user-properties-form.js`). That function is pure and defensive:
+Draw the form, then answer the call with the values, keyed by field `key`. Answer `null` to skip:
 
-- Accepts `fields`/`properties`/`items` interchangeably.
-- Coerces an unrecognized type to `'str'`.
-- Runs every string through `safeText` (XSS-safe truncation).
-- Drops any field with no key.
+```js
+import { renderUserPropertiesForm, mountWidget } from '@kaltura/intelligent-agents/experience/genui';
 
-The output is a framework-agnostic descriptor. Its shape and limits are in [genui/widgets.md](genui/widgets.md#8-user-properties-form-renderuserpropertiesform-structured-data-collection).
+session.onToolCall('show_user_properties_form', (args, call) => {
+  const id = call.toolMetadata.id;
+  mountWidget(renderUserPropertiesForm(call.toolMetadata.args), panel, {
+    replace: true,
+    onAction: async (action, { values }) => {
+      if (action !== 'submit') return;
+      const sent = await session.respondToTool(id, values);
+      if (sent.ok) panel.replaceChildren();
+    },
+  });
+  closeButton.onclick = () => session.respondToTool(id, null);   // skip
+});
+```
 
-## How the form is rendered
+| Result | Meaning |
+|---|---|
+| `{ok: true}` | The agent has the values, or knows the viewer skipped, and replies |
+| `http_error` with `status` 422 | A required field is missing or a value is too long. The form is still open: fix it and answer again |
+| `http_error` with `status` 404 | Too late. With no answer in 10 minutes the agent moves on |
 
-If you hand `mountWidget` (`src/experience/genui/renderers/mount.js`) a real DOM element as the mount target, it builds the whole thing for you:
+A value is a string, number or boolean, at most 2000 characters per field and 10000 in total.
 
-- One `<form class="kgenui__form">`.
-- One `<div class="kgenui__field">` per field, with a `<label>` and an `<input>`. The input `type` is inferred from the field type via `htmlInputType()`: `email`→`email`, `phone`→`tel`, `int`/`float`→`number`, `bool`→`checkbox`, anything else→`text`.
-- `aria-required` and `aria-describedby` wired on each field.
-- Fields pre-filled from `knownValue`.
-- A submit button.
+## The default form renderer
 
-It never uses `innerHTML`, so text supplied by the model can't inject markup. On submit, it calls your `opts.onAction('submit', {values, formId})` callback. `formId` is the descriptor's `formId`, or `null`. A non-empty `secondaryTitle` shows under the title.
+`renderUserPropertiesForm()` turns `toolMetadata.args`, or a model with `fields`, `properties` or `items`, into a form descriptor. Its shape and limits are in [genui/widgets.md](genui/widgets.md#8-user-properties-form-renderuserpropertiesform-structured-data-collection).
 
-`user_properties_forms` is not the only way to reach the widget. An app can instead reach the same `user-properties-form` widget through a different path: keep `kaltura_genie_experiences` off, and expose the widget as one enum value of your own native `show_widget` **client** tool. The model then decides when to call it, based on your own prompt-level timing rules, with no `call_stage`-driven form needed at all.
+`mountWidget` builds a `<form class="kgenui__form">` from the descriptor and never uses `innerHTML`:
+
+- A heading per section, and a label and an input per field.
+- `email`, `phone`, `number`, `date` and `checkbox` fields get the matching input type. Other types are text inputs.
+- Known values are filled in.
+- On submit it calls `opts.onAction('submit', {values, formId})`. A `number` value is a number, a checkbox is a boolean, and an empty number or date is left out.
+
+The same widget can also come from your own `show_widget` **client** tool, with `kaltura_genie_experiences` off. Your prompt then decides when to ask, and you send the values with `speak()` or `updateRequestVars()`.
 
 ## How to customize or style the form
 
-Two independent axes:
-
-- **Behavior / DOM structure.** Override the whole renderer function via `ExperienceRenderer`'s `renderers` config or its `.register()` method:
-
-  ```js
-  renderer.register('user-properties-form', (model) => ({
-    kind: 'user-properties-form',
-    data: myOwnShape(model),
-  }));
-  ```
-
-Or skip the SDK's default DOM builder entirely by passing a mount **function** instead of an `Element`. You get the descriptor and build any UI you want (React, a modal, whatever), calling `updateRequestVars()` or `speak()` with the values yourself when the viewer submits (`submitStructuredDataForm(values)` does not reach the agent).
-- **Visual styling.** The default DOM path emits plain, unstyled class names only: `.kgenui__form`, `.kgenui__field`, `.kgenui__label`, `.kgenui__input`, `.kgenui__help`, `.kgenui__submit`. The SDK ships **zero CSS**. Any consumer styles the same class names in their own stylesheet.
+| Goal | How |
+|---|---|
+| Change the DOM | Replace the renderer: `renderer.register('user-properties-form', (model) => myShape(model))` |
+| Build your own UI | Draw `call.toolMetadata.args` yourself, or pass `mountWidget` a mount **function** instead of an `Element` to get the descriptor |
+| Change the style | Style `.kgenui__form`, `.kgenui__section`, `.kgenui__field`, `.kgenui__label`, `.kgenui__input`, `.kgenui__help`, `.kgenui__submit`. The SDK ships **zero CSS** |
 
 ## Reading back what the viewer submitted
 
@@ -123,7 +134,7 @@ For durable, structured access, forward the values yourself. Bridge the submitte
 
 Intellects that use custom `tool_ids` need `kaltura_genie_experiences` off. See [EXTERNAL-API-INTEGRATIONS.md § Don't skip `kaltura_genie_experiences: 'off'`](EXTERNAL-API-INTEGRATIONS.md#dont-skip-kaltura_genie_experiences-off).
 
-**That setting does not affect `user_properties_forms`.** The two are independent. `kaltura_genie_experiences` governs the widget families like flashcards, summarization, followups, sources and content galleries. `user_properties_forms` is its own config field. With experiences off, your forms still arrive as a `show_widget` call with `kind: "user_properties_form"` or as a `user-properties-form-tool` segment.
+**That setting does not affect `user_properties_forms`.** The two are independent. `kaltura_genie_experiences` governs the widget families like flashcards, summarization, followups, sources and content galleries. `user_properties_forms` is its own config field. With experiences off, your forms still arrive.
 
 ## Related docs
 

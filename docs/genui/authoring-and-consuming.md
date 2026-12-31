@@ -118,7 +118,7 @@ Without `opts.markdown`, the summary renders as flat escaped text.
 | summary | `kgenui__bullet`, `kgenui__chapters`, `kgenui__chapter` |
 | video-gallery, content-gallery (video slides) | `kgenui__player`, `kgenui__play`, `kgenui__play-glyph` |
 | external-video | `kgenui__embed` (iframe wrap) |
-| user-properties-form | `kgenui__form`, `kgenui__field`, `kgenui__label`, `kgenui__help` |
+| user-properties-form | `kgenui__form`, `kgenui__section`, `kgenui__field`, `kgenui__label`, `kgenui__help` |
 | user-properties-form and graded-question (free-text input/submit) | `kgenui__input`, `kgenui__submit` |
 | graded-question | `kgenui__prompt`, `kgenui__feedback`, `kgenui__explanation`, `kgenui__options-group`, `kgenui__options`, `kgenui__option-label`, `kgenui__radio`, `kgenui__answer-echo` |
 | Opt-in markdown (`{markdown:true}`) | `kgenui__markdown`, `kgenui__md-h`, `kgenui__md-p`, `kgenui__md-list`, `kgenui__md-code`, `kgenui__md-pre`, `kgenui__md-link`, and `kgenui__table` (a GFM table in markdown output) |

@@ -1802,8 +1802,8 @@ export class KalturaAvatarSession extends Emitter {
 
   /**
    * End a tap-to-talk capture started with `startTapToTalk()`. Sends `tapToTalkEnd` and
-   * emits `tapToTalkEnded`; after a short settle the server mints the turn from the captured audio, the
-   * resulting user turn arrives via the existing `agentTurnToTalk` handler exactly
+   * emits `tapToTalkEnded`; after a short settle (usually under 1 s, up to 6 s) the server mints the turn
+   * from the captured audio, the resulting user turn arrives via the existing `agentTurnToTalk` handler exactly
    * like an open-mic turn (transcript, `_lastTurnText`, spiral-recovery all just work).
    * Arms the brain watchdog immediately (rather than waiting for that turn to land) so
    * a "thinking…" affordance can show right on release, matching `speak()`'s pattern.
