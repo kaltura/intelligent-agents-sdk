@@ -282,7 +282,7 @@ What the visitor gets and what they do not:
 | Back button | Reloads the page and resumes the thread. Chromium does not restore the page from its back/forward cache: `notRestoredReasons` lists `mediastream` and `rtc`. |
 | End-of-thread signal | The old page sends it on `pagehide` (see [README § Ending a conversation cleanly](../README.md#ending-a-conversation-cleanly-session_completed-signal)). Memory continues after that signal, so the next page can still resume. |
 
-Keeping the `threadId` in the browser is safe only with a per-visitor token (`createAgentToken({ agentId, userId })`, see [Per-visitor browser path](api/deploy.md#per-visitor-browser-path)). With a widget token, anyone who has a `threadId` can continue that thread, so keep each `threadId` per user on your server instead. See [SECURITY.md § Session type](../SECURITY.md#session-type).
+Resume a thread with a per-visitor token (`createAgentToken({ agentId, userId })`, see [Per-visitor browser path](api/deploy.md#per-visitor-browser-path)). An anonymous token (widget, or no `userId`) does not keep visitors apart. Do not use it where a conversation holds personal or private data. See [SECURITY.md § Session type](../SECURITY.md#session-type).
 
 `sessionStorage` is per tab. Use `localStorage` only if a returning visitor in a new tab should also resume.
 
@@ -359,7 +359,7 @@ Verified on a WordPress block theme (Twenty Twenty-Five) with a footer script, w
 | Send `Cache-Control: no-store` on the route. | One visitor's token must never be served to another. |
 | Fetch the token from the boot script at run time. Do not print it into the page. | A cached page would freeze an expiring token. |
 
-Keep each `threadId` per user on the server when you use a widget token. See [SECURITY.md § Session type](../SECURITY.md#session-type).
+An anonymous token (widget, or no `userId`) does not keep visitors apart. Do not use it where a conversation holds personal or private data. See [SECURITY.md § Session type](../SECURITY.md#session-type).
 
 Build `sections.json` from your published pages with `buildSectionsManifest` (see [The manifest](#the-manifest-sectionsjson)). Re-run it when content changes.
 

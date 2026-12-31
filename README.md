@@ -223,7 +223,7 @@ Conversation or agent token: [which one to use](docs/api/authentication.md#conve
 | `sessions.createWidgetToken({ widgetId })` | Widget session, no secret needed | The widget's agent. Reach: [SECURITY.md § Session type](SECURITY.md#session-type) |
 | `sessions.createAdminToken({ userId })` | Admin session (KS type 2) | Management calls. Server-side only. `userId` is required |
 
-Pass a per-user `userId` to every conversation or agent token. A token without one is a single identity shared by every holder. `sessionType: 'admin'` is the explicit opt-out to KS type 2. With a widget token, anyone who has a `threadId` can continue that thread, so store each `threadId` per user on your server. When users must stay separate, mint `createAgentToken({ agentId, userId })` on your server, call `appInit` with it and send the returned KS to the browser. What each token can reach: [SECURITY.md § Session type](SECURITY.md#session-type).
+Pass a per-user `userId` to every conversation or agent token. A token without one is a single identity shared by every holder. `sessionType: 'admin'` is the explicit opt-out to KS type 2. An anonymous token (widget, or no `userId`) does not keep visitors apart. Do not use it where a conversation holds personal or private data. When users must stay separate, mint `createAgentToken({ agentId, userId })` on your server, call `appInit` with it and send the returned KS to the browser. What each token can reach: [SECURITY.md § Session type](SECURITY.md#session-type).
 
 ---
 
