@@ -1760,5 +1760,11 @@ test('a mounted form draws section headings and typed inputs, and submits typed 
     assert.equal(values.wants_news, true);
     assert.equal('visit_date' in values, false);
     assert.equal(values.company, 'Acme');
+    const sent = actions.length;
+    type('team_size', 'abc');
+    listeners.find((l) => l.ev === 'submit').fn();
+    assert.equal(actions.length, sent, 'text in a number field is not submitted');
+    type('team_size', '3');
+    assert.equal(submit().team_size, 3);
   } finally { delete globalThis.document; }
 });

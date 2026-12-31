@@ -73,6 +73,7 @@ import { createSessionCompleter } from './session-complete.js';
 import { AvatarMedia } from './avatar-media.js';
 import { whepPost, WHEP_DEFAULTS } from './whep.js';
 import { fetchWithTimeout, TOOL_RESPONSE_TIMEOUT_MS } from './fetch-timeout.js';
+import { formNumberKeys, assertNumberValues, waitsForApp } from './pending-tool.js';
 import { SCREEN_SHARE_DEFAULTS, createStillCapturer, screenShareError, unsupported } from './screen-share.js';
 
 // Backstop for a pending tool-ACK entry the app never acknowledges:
@@ -550,6 +551,7 @@ export class KalturaAvatarSession extends Emitter {
     this._reconnectAttempt = 0;
     this._reconnectTimer = null;     // bounds the 'reconnecting' state (RECONNECT_WINDOW_MS)
     this._brainStallTimer = null;    // brain-liveness watchdog
+    this._stallHold = new Set();     // ids of client tool calls the watchdog is waiting on the app for
     this._brainStallFireCount = 0;   // how many times it has fired since the last clear (repeats, doesn't go stale)
     this._iceGraceTimers = { asr: null, stv: null };   // cancellable ICE-disconnected grace window, one per channel
     /** @type {{asr: IceTrace|null, stv: IceTrace|null}} */ this._ice = { asr: null, stv: null };   // per-channel ICE diagnostics, replaced with each peer
@@ -618,7 +620,7 @@ export class KalturaAvatarSession extends Emitter {
     // window can legitimately span past a single turn boundary. Entries are removed only on a
     // successful respondToTool(), or wholesale on disconnect()/cold-reconnect (below) so this
     // never grows unbounded across a long-lived session.
-    /** @type {Map<string, {name:string, at:number}>} */
+    /** @type {Map<string, {name:string, at:number, numberKeys?:string[]}>} */
     this._pendingToolAcks = new Map();
     // Cancel hooks for every in-flight `_await` (one per pending socket wait). Teardown runs
     // them so a handshake torn down mid-flight settles at once instead of on its own timeout.
@@ -2756,7 +2758,8 @@ export class KalturaAvatarSession extends Emitter {
     // by age here + in respondToTool so a caller that never ACKs can't grow the Map unbounded).
     if (call.toolMetadata?.waitForResponse && call.toolMetadata.id) {
       this._sweepStalePendingToolAcks();
-      this._pendingToolAcks.set(call.toolMetadata.id, { name: call.name, at: this._now() });
+      this._pendingToolAcks.set(call.toolMetadata.id, { name: call.name, at: this._now(), numberKeys: formNumberKeys(call) });
+      this._stallHold.add(call.toolMetadata.id);   // silence now means the app has not answered yet
       if (this._tapReply && this._tapReply.id !== null) this._tapReplied();   // the reply now waits for the app, so typed text can go
     }
     const schema = this._toolCallSchemas.get(call.name);
@@ -2919,8 +2922,13 @@ export class KalturaAvatarSession extends Emitter {
       this._audit('tool.ack', 'fail', { reason: 'unknown_or_stale' });
       return { ok: false, reason: 'unknown_or_stale' };
     }
+    assertNumberValues(response, pending.numberKeys);
     this._touchActivity();
     const gen = this._sessionGen;
+    // The reply to this answer can land before the POST resolves, so its stall window starts now.
+    const held = this._stallHold.delete(id);
+    if (held && !this._stallHold.size && this._brainStallTimer) this._armBrainWatchdog();
+    const stillWaiting = () => { if (held) this._stallHold.add(id); };
     let res;
     try {
       res = await fetchWithTimeout(this._fetch, `${this._genieUrl}/assistant/tool_response`, {
@@ -2930,13 +2938,14 @@ export class KalturaAvatarSession extends Emitter {
       }, TOOL_RESPONSE_TIMEOUT_MS);
     } catch (err) {
       // A timed-out POST keeps the pending entry, so the app can retry with the same id.
+      stillWaiting();
       if (/** @type {any} */ (err)?.code === 'timeout') { this._audit('tool.ack', 'fail', { reason: 'timeout' }); return { ok: false, reason: 'timeout' }; }
       throw err;
     }
     // A cold reconnect mid-flight replaced the session this POST targeted.
     if (gen !== this._sessionGen) { this._pendingToolAcks.delete(id); this._audit('tool.ack', 'fail', { reason: 'session_rebuilt' }); return { ok: false, reason: 'session_rebuilt' }; }
     // A rejected POST keeps the pending entry, so the app can retry with the same id.
-    if (res && res.ok === false) { this._audit('tool.ack', 'fail', { reason: 'http_error', status: res.status }); return { ok: false, reason: 'http_error', status: res.status }; }
+    if (res && res.ok === false) { stillWaiting(); this._audit('tool.ack', 'fail', { reason: 'http_error', status: res.status }); return { ok: false, reason: 'http_error', status: res.status }; }
     this._pendingToolAcks.delete(id);
     this._audit('tool.ack', 'success', { action: pending.name });
     return { ok: true };
@@ -3783,10 +3792,13 @@ export class KalturaAvatarSession extends Emitter {
     if (!this._brainStallMs) return;
     this._clearBrainWatchdog();
     this._brainStallFireCount = 0;
+    this._stallHold.clear();   // a new window: an earlier unanswered call no longer explains silence
     const fire = () => {
       if (this.state !== 'connected') return;
-      this._brainStallFireCount++;
-      this.emit('brainStalled', { afterMs: this._brainStallMs, count: this._brainStallFireCount });
+      if (!waitsForApp(this._stallHold, this._pendingToolAcks, this._now(), PENDING_TOOL_ACK_MAX_AGE_MS)) {
+        this._brainStallFireCount++;
+        this.emit('brainStalled', { afterMs: this._brainStallMs, count: this._brainStallFireCount });
+      }
       const t = setTimeout(fire, this._brainStallMs);
       t.unref?.();
       this._brainStallTimer = t;

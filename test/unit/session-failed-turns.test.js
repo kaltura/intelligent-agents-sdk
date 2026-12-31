@@ -229,3 +229,73 @@ test('the stop event of a spoken opening carries its text, although the server s
   assert.deepEqual(stops.map(([, p]) => p.text), ['Hi. Ask me anything.', '', '']);
   session.disconnect();
 });
+
+const toolCall = (socket, speechId, content, id) => seg(socket, speechId, 'tool', content, id ? { tool_metadata: { id, wait_for_response: true, type: 'client' } } : {});
+const FORM_META = { id: 'f1', wait_for_response: true, type: 'client', args: { form_id: 0, sections: [{ title: 'Team', fields: [{ key: 'team_size', type: 'number' }, { key: 'note', type: 'text' }] }] } };
+
+test('no brainStalled while a client tool waits for the app, and the watch resumes once it is answered', async () => {
+  let status = 201;
+  const { session, socket } = await connected({ cfg: {
+    brainStallMs: 1000,
+    fetch: async (url) => {
+      const code = String(url).includes('tool_response') ? status : 201;
+      return { ok: code < 400, status: code, text: async () => 'v=0\r\nanswer\r\n', headers: { get: () => 'https://srs/whep/resource/1' } };
+    },
+  } });
+  const seen = events(session, 'brainStalled');
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await session.speak('show me the form');
+    start(socket, 's1');
+    toolCall(socket, 's1', 'ask_form {}', 'c1');
+    end(socket, 's1');
+    mock.timers.tick(60000);
+    assert.equal(seen.length, 0, 'the viewer is filling in the form');
+    status = 422;
+    assert.equal((await session.respondToTool('c1', { a: 1 })).ok, false);
+    mock.timers.tick(5000);
+    assert.equal(seen.length, 0, 'a refused answer leaves the form open');
+    status = 201;
+    assert.equal((await session.respondToTool('c1', { a: 1 })).ok, true);
+    mock.timers.tick(999);
+    assert.equal(seen.length, 0, 'the reply gets a full window');
+    mock.timers.tick(1);
+    assert.equal(seen.length, 1, 'a reply that never comes is still reported');
+  } finally { mock.timers.reset(); }
+  session.disconnect();
+});
+
+test('a new turn, or ten minutes, ends the quiet wait for a client tool', async () => {
+  let t = 0;
+  const { session, socket } = await connected({ cfg: { brainStallMs: 1000, now: () => t } });
+  const seen = events(session, 'brainStalled');
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await session.speak('show me the form');
+    start(socket, 's1');
+    toolCall(socket, 's1', 'ask_form {}', 'c1');
+    await session.speak('hello?');
+    mock.timers.tick(1000);
+    assert.equal(seen.length, 1, 'the new turn is watched');
+    start(socket, 's2');
+    toolCall(socket, 's2', 'ask_other {}', 'c2');
+    mock.timers.tick(5000);
+    assert.equal(seen.length, 1);
+    t = 11 * 60_000;
+    mock.timers.tick(1000);
+    assert.equal(seen.length, 2, 'the server has moved on by now');
+  } finally { mock.timers.reset(); }
+  session.disconnect();
+});
+
+test('respondToTool refuses a non-number for a number field of a form, and keeps the call open', async () => {
+  const { session, socket } = await connected();
+  await session.speak('show me the form');
+  start(socket, 's1');
+  seg(socket, 's1', 'tool', 'show_user_properties_form {"form_id": 0}', { tool_metadata: FORM_META });
+  for (const bad of ['abc', '12a', true, Number.NaN]) {
+    await assert.rejects(() => session.respondToTool('f1', { team_size: bad }), (e) => e.code === 'bad_request' && /team_size/.test(e.detail), String(bad));
+  }
+  assert.deepEqual(await session.respondToTool('f1', { team_size: '7', note: 'abc' }), { ok: true });
+  session.disconnect();
+});

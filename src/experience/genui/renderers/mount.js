@@ -236,6 +236,7 @@ const BUILDERS = {
     if (data.secondaryTitle) root.appendChild(el('p', 'kgenui__text', safeText(data.secondaryTitle, 300)));
     const form = el('form', 'kgenui__form');
     const values = {};
+    const numberInputs = [];
     let section = '';
     for (const f of asArray(data.fields)) {
       if (!f || !f.key) continue;
@@ -262,11 +263,12 @@ const BUILDERS = {
         input.setAttribute('aria-describedby', help.id);
         wrap.appendChild(help);
       }
+      if (f.type === 'number') numberInputs.push(input);
       // An empty number or date is left out. A filled number is sent as a number.
       const read = () => {
         if (checkbox) { values[input.name] = input.checked; return; }
         if ((f.type === 'number' || f.type === 'date') && !input.value) { delete values[input.name]; return; }
-        values[input.name] = f.type === 'number' && Number.isFinite(Number(input.value)) ? Number(input.value) : input.value;
+        values[input.name] = f.type === 'number' ? Number(input.value) : input.value;
       };
       input.addEventListener('input', read);
       read();
@@ -275,7 +277,13 @@ const BUILDERS = {
     const submit = el('button', 'kgenui__submit', 'Submit');
     submit.type = 'submit';
     form.appendChild(submit);
-    form.addEventListener('submit', (e) => { if (e && e.preventDefault) e.preventDefault(); onAction('submit', { values: { ...values }, formId: data.formId ?? null }); });
+    form.addEventListener('submit', (e) => {
+      if (e && e.preventDefault) e.preventDefault();
+      // Text in a number field stops the submit. A browser reports that as `badInput` with an empty value.
+      const wrong = numberInputs.find((i) => i.validity?.badInput || (i.value && !Number.isFinite(Number(i.value))));
+      if (wrong) { wrong.focus?.(); form.reportValidity?.(); return; }
+      onAction('submit', { values: { ...values }, formId: data.formId ?? null });
+    });
     root.appendChild(form);
   },
 

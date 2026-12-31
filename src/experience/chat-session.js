@@ -47,6 +47,7 @@ import {
   validateToolArgs, SPOKEN_TYPES, converseBodyOrThrow,
 } from '../core/stream.js';
 import { createSessionCompleter } from './session-complete.js';
+import { formNumberKeys, assertNumberValues, waitsForApp } from './pending-tool.js';
 
 // A bare `keepalive` segment (Genie pinging a still-open-but-otherwise-quiet stream)
 // is not perceivable output — it must not settle the "thinking" signal or the
@@ -157,6 +158,7 @@ export class KalturaChatSession extends Emitter {
     this._brainStallMs = cfg.brainStallMs ?? 12000;
     this._brainStallTimer = null;
     this._brainStallFireCount = 0;
+    this._stallHold = new Set();   // ids of client tool calls the watchdog is waiting on the app for
     // Tool-call spiral soft-limit signal — see `_checkToolSpiral` and the cfg.toolSpiralLimit
     // doc above. Per-turn counter, reset in `_converseTurn` at the same point the other
     // per-turn dedup state resets.
@@ -459,7 +461,12 @@ export class KalturaChatSession extends Emitter {
       this._audit('tool.ack', 'fail', { reason: 'unknown_or_stale' });
       return { ok: false, reason: 'unknown_or_stale' };
     }
+    assertNumberValues(response, pending.numberKeys);
     const gen = this._sessionGen;
+    // The reply to this answer can land before the POST resolves, so its stall window starts now.
+    const held = this._stallHold.delete(id);
+    if (held && !this._stallHold.size && this._brainStallTimer) this._armBrainWatchdog();
+    const stillWaiting = () => { if (held) this._stallHold.add(id); };
     let res;
     try {
       res = await fetchWithTimeout(this._fetch, `${this._genieUrl}/assistant/tool_response`, {
@@ -469,12 +476,13 @@ export class KalturaChatSession extends Emitter {
       }, TOOL_RESPONSE_TIMEOUT_MS);
     } catch (err) {
       // A timed-out POST keeps the pending entry, so the app can retry with the same id.
+      stillWaiting();
       if (/** @type {any} */ (err)?.code === 'timeout') { this._audit('tool.ack', 'fail', { reason: 'timeout' }); return { ok: false, reason: 'timeout' }; }
       throw err;
     }
     if (gen !== this._sessionGen) { this._pendingToolAcks.delete(id); this._audit('tool.ack', 'fail', { reason: 'session_rebuilt' }); return { ok: false, reason: 'session_rebuilt' }; }
     // A rejected POST keeps the pending entry, so the app can retry with the same id.
-    if (res && res.ok === false) { this._audit('tool.ack', 'fail', { reason: 'http_error', status: res.status }); return { ok: false, reason: 'http_error', status: res.status }; }
+    if (res && res.ok === false) { stillWaiting(); this._audit('tool.ack', 'fail', { reason: 'http_error', status: res.status }); return { ok: false, reason: 'http_error', status: res.status }; }
     this._pendingToolAcks.delete(id);
     this._audit('tool.ack', 'success', { action: pending.name });
     return { ok: true };
@@ -571,7 +579,8 @@ export class KalturaChatSession extends Emitter {
     if (Array.isArray(call.fusedArgs) && call.fusedArgs.length) this._pendingFusedBlobs.push(...call.fusedArgs);
     if (call.toolMetadata?.waitForResponse && call.toolMetadata.id) {
       this._sweepStalePendingToolAcks();
-      this._pendingToolAcks.set(call.toolMetadata.id, { name: call.name, at: this._now() });
+      this._pendingToolAcks.set(call.toolMetadata.id, { name: call.name, at: this._now(), numberKeys: formNumberKeys(call) });
+      this._stallHold.add(call.toolMetadata.id);   // silence now means the app has not answered yet
     }
     const schema = this._toolCallSchemas.get(call.name);
     if (schema) {
@@ -680,10 +689,13 @@ export class KalturaChatSession extends Emitter {
   _armBrainWatchdog() {
     if (!this._brainStallMs) return;
     this._clearBrainWatchdog();
+    this._stallHold.clear();   // a new window: an earlier unanswered call no longer explains silence
     const fire = () => {
       if (this.state !== 'connected') return;
-      this._brainStallFireCount++;
-      this.emit('brainStalled', { afterMs: this._brainStallMs, count: this._brainStallFireCount });
+      if (!waitsForApp(this._stallHold, this._pendingToolAcks, this._now(), PENDING_TOOL_ACK_MAX_AGE_MS)) {
+        this._brainStallFireCount++;
+        this.emit('brainStalled', { afterMs: this._brainStallMs, count: this._brainStallFireCount });
+      }
       this._brainStallTimer = setTimeout(fire, this._brainStallMs);
     };
     this._brainStallTimer = setTimeout(fire, this._brainStallMs);

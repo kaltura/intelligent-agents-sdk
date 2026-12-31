@@ -99,7 +99,7 @@ session.onToolCall('show_user_properties_form', (args, call) => {
 | `http_error` with `status` 422 | A required field is missing or a value is too long. The form is still open: fix it and answer again |
 | `http_error` with `status` 404 | Too late. With no answer in 10 minutes the agent moves on |
 
-A value is a string, number or boolean, at most 2000 characters per field and 10000 in total.
+A value is a string, number or boolean, at most 2000 characters per field and 10000 in total. A `number` field takes a number or a numeric string. Anything else makes `respondToTool()` throw `bad_request`, and the form stays open.
 
 ## The default form renderer
 
@@ -110,7 +110,7 @@ A value is a string, number or boolean, at most 2000 characters per field and 10
 - A heading per section, and a label and an input per field.
 - `email`, `phone`, `number`, `date` and `checkbox` fields get the matching input type. Other types are text inputs.
 - Known values are filled in.
-- On submit it calls `opts.onAction('submit', {values, formId})`. A `number` value is a number, a checkbox is a boolean, and an empty number or date is left out.
+- On submit it calls `opts.onAction('submit', {values, formId})`. A `number` value is a number, a checkbox is a boolean, and an empty number or date is left out. Text in a number field stops the submit.
 
 The same widget can also come from your own `show_widget` **client** tool, with `kaltura_genie_experiences` off. Your prompt then decides when to ask, and you send the values with `speak()` or `updateRequestVars()`.
 
