@@ -47,7 +47,9 @@ export class EmailTemplates {
    * second template, same as {@link Lifecycle#create}). `appGuid`, `name`,
    * `subject`, `body`, `toAttributePath`, and `msgParamsMap` are required by
    * the Messaging API; `body`/`subject`/`fromName` may reference the tokens
-   * declared in `msgParamsMap` (e.g. `{recipient.firstName}`).
+   * declared in `msgParamsMap` (e.g. `{USER.firstName}`).
+   * A `sendInsightEmail` rule fills only `USER`, `AGENTNAME`, `CTAURL` and insight keys:
+   * a template that declares any other token name sends nothing.
    * @param {{appGuid:string, name:string, subject:string, body:string, toAttributePath:string, msgParamsMap:Record<string,{type:string}>, description?:string, from?:string, fromName?:string, cc?:string, bcc?:string, unsubscribeGroups?:string[], status?:'enabled'|'disabled', adminTags?:string, customHeaders?:Record<string,string>}} template
    * @param {string} ks (admin)
    * @returns {Promise<object>} the full created template, including its generated `id`.

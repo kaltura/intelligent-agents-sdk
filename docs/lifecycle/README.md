@@ -41,13 +41,13 @@ A rule is `{name, systemName, eventType, objectType, eventConditions?, action}`:
 | `actionType` | What it does | Why / when you'd use it |
 |---|---|---|
 | `triggerInsightSettingsKai` | Runs an LLM over the conversation and writes back the insights named in `insightSettingsIds`. Each id points at a reusable [`InsightSettings`](#insightsettings-reusable-insight-definitions) entity you defined ahead of time | Whenever you need a specific piece of structured data pulled out of a conversation: a topic tag for a dashboard, a lead-quality score, a recommended next step. |
-| `sendInsightEmail` | Sends an email to a Kaltura user, filling an email template from the thread's already-extracted insight values | Whenever a human needs to know the moment a specific insight is ready, e.g. alert a support lead as soon as a conversation's analysis lands. |
+| `sendInsightEmail` | Sends an email, filling an email template from the thread's already-extracted insight values | Whenever a human needs to know the moment a specific insight is ready, e.g. alert a support lead as soon as a conversation's analysis lands. |
 | `triggerDtcKai` | Takes no fields of your own. Do not rely on it to turn form fields into insights | Use `triggerInsightSettingsKai` with one insight setting per field. |
 | `createBadges` | Gives the conversation's user a badge with a score, read from the insight keys the badges name | Whenever a conversation should earn the user something, e.g. a badge for passing a quiz the agent ran |
 
 **`triggerInsightSettingsKai`** takes `{ insightSettingsIds: string[] }`, up to 20 ids, each referencing an `InsightSettings` entity created via `mgmt.insightSettings.create()`. An id that doesn't exist, or isn't owned by your partner, is rejected on create/update with a 400. Only ids whose insight setting has `status:'active'` produce an insight. A `disabled` one is skipped.
 
-**`sendInsightEmail`** mails a rendered insight summary to `recipients`. These are Kaltura user ids, not raw email addresses. Use either an explicit `templateId` or an auto-created `presetType` template; the template's `subject`/`body` reference single-brace tokens declared in `msgParamsMap`, e.g. `{SUMMARY}` or `{recipient.firstName}`. This action only fires on `eventType:'analysis_updated'`. On a `session_ended` rule it does nothing. An entry can also be a `{{path}}` into the event, such as `{{object.user_id}}` for the conversation's own user. A rule with fixed recipients also runs for a thread with no identified end user (user id empty or `0`). A `{{object.user_id}}` recipient gets nothing on such a thread, so bind a `userId` when you create the session token. A path the event does not have stays as written. The action has no `subject` field. Set the subject in the template.
+**`sendInsightEmail`** mails a rendered insight summary. The address comes from the template's `toAttributePath`. With `{USER.email}`, `recipients` are Kaltura user ids and each gets the mail at their profile address. To mail someone who is not a user, see [Recipe C](recipes.md#recipe-c-email-a-visitor-a-follow-up). Use either an explicit `templateId` or an auto-created `presetType` template; the template's `subject`/`body` reference single-brace tokens declared in `msgParamsMap`, e.g. `{SUMMARY}` or `{USER.firstName}`. This action only fires on `eventType:'analysis_updated'`. On a `session_ended` rule it does nothing. An entry can also be a `{{path}}` into the event, such as `{{object.user_id}}` for the conversation's own user. A rule with fixed recipients also runs for a thread with no identified end user (user id empty or `0`). A `{{object.user_id}}` recipient gets nothing on such a thread, so bind a `userId` when you create the session token. A path the event does not have stays as written. The action has no `subject` field. Set the subject in the template.
 
 A `templateId` is more durable than a `presetType`. It points at a template you created yourself via [`mgmt.emailTemplates`](#emailtemplates-managing-the-templates-sendinsightemail-references) (see below). A `presetType` uses a preset template instead.
 
@@ -95,10 +95,10 @@ An email template is `{id, appGuid, name, subject, body, toAttributePath, msgPar
 const template = await mgmt.emailTemplates.create({
   appGuid: '<your-app-guid>',
   name: 'Conversation insight alert',
-  subject: 'New insight on {recipient.firstName}\'s conversation',
+  subject: 'New insight for you, {USER.firstName}',
   body: '<p>{SUMMARY}</p>',
-  toAttributePath: '{recipient.email}',
-  msgParamsMap: { recipient: { type: 'User' }, SUMMARY: { type: 'String' } },
+  toAttributePath: '{USER.email}',
+  msgParamsMap: { USER: { type: 'User' }, SUMMARY: { type: 'String' } },
 }, ks); // WRITE, not idempotent
 
 await mgmt.lifecycle.create({
@@ -111,7 +111,7 @@ await mgmt.lifecycle.create({
 }, ks);
 ```
 
-`appGuid`, `name`, `subject`, `body`, `toAttributePath`, and `msgParamsMap` are required. `body`/`subject`/`fromName` can reference the tokens declared in `msgParamsMap` (e.g. `{recipient.firstName}`). The rest of the CRUD surface (`get`/`list`/`update`/`delete`) is in the [method table](#full-crud--discovery-method-table) below. This is the one resource in this SDK that authenticates with a plain `Authorization: Bearer <KS>` header instead of the `Authorization: KS <ks>` scheme every other resource uses. It's the same admin KS, sent in a different header because this resource lives on a different host.
+`appGuid`, `name`, `subject`, `body`, `toAttributePath`, and `msgParamsMap` are required. `body`/`subject`/`fromName` can reference the tokens declared in `msgParamsMap`. A rule fills only `USER` (the recipient), `AGENTNAME`, `CTAURL` and insight keys: a template that declares any other name, or none, sends nothing, with no error. Token names are letters and digits only. The rest of the CRUD surface (`get`/`list`/`update`/`delete`) is in the [method table](#full-crud--discovery-method-table) below. This is the one resource in this SDK that authenticates with a plain `Authorization: Bearer <KS>` header instead of the `Authorization: KS <ks>` scheme every other resource uses. It's the same admin KS, sent in a different header because this resource lives on a different host.
 
 ---
 
