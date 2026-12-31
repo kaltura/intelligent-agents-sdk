@@ -139,7 +139,7 @@ eventConditions: [
 ]
 ```
 
-To send on every update on purpose, pass `{ emailOnEveryUpdate: true }` as the last argument. On `update`, the check runs when the patch sets a `sendInsightEmail` `action` together with `eventConditions`. Webhook rules (`sendWebhook`, `sendConversationWebhook`) get the same check: the code is `lifecycle_webhook_unfiltered` and the opt-out is `{ webhookOnEveryUpdate: true }`.
+To send on every update on purpose, pass `{ emailOnEveryUpdate: true }` as the last argument. On `update`, the check runs when the patch sends `eventConditions`, with or without an `action`. Without one, the SDK reads the stored rule first. Webhook rules (`sendWebhook`, `sendConversationWebhook`) get the same check: the code is `lifecycle_webhook_unfiltered` and the opt-out is `{ webhookOnEveryUpdate: true }`.
 
 ---
 

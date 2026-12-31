@@ -194,6 +194,7 @@ test('lifecycle.update rejects eventConditions without an agent scope, before an
 
 test('lifecycle.update accepts agent-scoped conditions (eq and in), partnerWide:true, patches without eventConditions, and non-thread objectType', async () => {
   const { mgmt, ff } = harness([
+    { match: 'lifecycle/get', respond: () => ({ status: 200, body: RULE }) },
     { match: 'lifecycle/update', respond: (req) => ({ status: 200, body: { ...RULE, ...req.body } }) },
   ]);
   await mgmt.lifecycle.update(RULE.id, { eventConditions: AGENT_SCOPE }, ADMIN_KS);
@@ -201,8 +202,8 @@ test('lifecycle.update accepts agent-scoped conditions (eq and in), partnerWide:
   await mgmt.lifecycle.update(RULE.id, { eventConditions: [] }, ADMIN_KS, { partnerWide: true });
   await mgmt.lifecycle.update(RULE.id, { name: 'renamed' }, ADMIN_KS);
   await mgmt.lifecycle.update(RULE.id, { objectType: 'other', eventConditions: [] }, ADMIN_KS);
-  assert.equal(ff.calls.length, 5);
-  assert.equal('partnerWide' in ff.calls[2].body, false);
+  assert.equal(ff.calls.length, 8, 'five writes, and a read for each thread patch with conditions');
+  assert.ok(ff.calls.every((c) => !('partnerWide' in c.body)));
 });
 
 test('an agent condition with an empty, blank or wrong-typed value does not count as scope (create and update)', async () => {
@@ -280,8 +281,9 @@ test('lifecycle.create accepts an email rule with changed_keys (has_all or has_a
   assert.equal('emailOnEveryUpdate' in ff.calls[2].body, false, 'the option is not sent');
 });
 
-test('lifecycle.update applies the email check only when the patch sets a sendInsightEmail action with eventConditions', async () => {
+test('lifecycle.update applies the email check to the action in the patch, else to the stored one', async () => {
   const { mgmt, ff } = harness([
+    { match: 'lifecycle/get', respond: () => ({ status: 200, body: RULE }) },
     { match: 'lifecycle/update', respond: (req) => ({ status: 200, body: { ...RULE, ...req.body } }) },
   ]);
   await assert.rejects(
@@ -299,7 +301,7 @@ test('lifecycle.update applies the email check only when the patch sets a sendIn
   await mgmt.lifecycle.update(RULE.id, { eventType: 'session_ended', action: EMAIL_BODY.action, eventConditions: AGENT_SCOPE }, ADMIN_KS);
   await mgmt.lifecycle.update(RULE.id, { action: EMAIL_BODY.action }, ADMIN_KS);
   await mgmt.lifecycle.update(RULE.id, { eventConditions: AGENT_SCOPE }, ADMIN_KS);
-  assert.equal(ff.calls.length, 5);
+  assert.equal(ff.calls.length, 6, 'five writes and one read');
   assert.equal('emailOnEveryUpdate' in ff.calls[1].body, false, 'the option is not sent');
 });
 
@@ -344,6 +346,24 @@ test('lifecycle.update with no eventType reads the stored rule before refusing a
   stored = 'analysis_updated';
   await assert.rejects(() => mgmt.lifecycle.update(RULE.id, patch, ADMIN_KS), (e) => e.code === 'lifecycle_webhook_unfiltered');
   assert.equal(ff.calls.length, 3, 'no write');
+});
+
+test('lifecycle.update with eventConditions and no action checks the stored rule', async () => {
+  let stored = { ...RULE, eventType: 'analysis_updated', action: webhookAction('sendWebhook') };
+  const { mgmt, ff } = harness([
+    { match: 'lifecycle/get', respond: () => ({ status: 200, body: stored }) },
+    { match: 'lifecycle/update', respond: (req) => ({ status: 200, body: { ...RULE, ...req.body } }) },
+  ]);
+  const writes = () => ff.calls.filter((c) => 'eventConditions' in (c.body || {})).length;
+  await assert.rejects(() => mgmt.lifecycle.update(RULE.id, { eventConditions: AGENT_SCOPE }, ADMIN_KS), (e) => e.code === 'lifecycle_webhook_unfiltered');
+  stored = { ...stored, action: EMAIL_BODY.action };
+  await assert.rejects(() => mgmt.lifecycle.update(RULE.id, { eventConditions: AGENT_SCOPE }, ADMIN_KS), (e) => e.code === 'lifecycle_email_unfiltered');
+  assert.equal(writes(), 0, 'no write');
+  await mgmt.lifecycle.update(RULE.id, { eventConditions: AGENT_SCOPE }, ADMIN_KS, { emailOnEveryUpdate: true });
+  await mgmt.lifecycle.update(RULE.id, { eventConditions: AGENT_SCOPE, eventType: 'session_ended' }, ADMIN_KS);
+  const before = ff.calls.length;
+  await mgmt.lifecycle.update(RULE.id, { eventConditions: [...AGENT_SCOPE, KEYS_COND] }, ADMIN_KS);
+  assert.equal(ff.calls.length, before + 1, 'conditions that name a key need no read');
 });
 
 test('lifecycle.delete requires confirmPermanent, then deletes by id, returning {removed, success, _meta} (no in-use scan)', async () => {

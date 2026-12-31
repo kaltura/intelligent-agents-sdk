@@ -596,6 +596,20 @@ test('respondToTool: 2xx returns {ok:true}; HTTP 4xx/5xx returns {ok:false, reas
   session.disconnect();
 });
 
+test('respondToTool: a 404 is final and drops the pending call', async () => {
+  const fetch = async (url) => (String(url).endsWith('/assistant/tool_response')
+    ? { ok: false, status: 404, text: async () => '', headers: { get: () => null } }
+    : { ok: true, status: 201, text: async () => 'v=0\r\nanswer\r\n', headers: { get: () => 'https://srs/whep/resource/1' } });
+  const { session, socket } = newSession({ cfg: { fetch, genieUrl: 'https://genie.example' } });
+  scriptHappyPath(socket);
+  await session.connect();
+  socket.server('agent_raw_text', { speechId: 's1', delta: JSON.stringify({ type: 'tool', content: 'save_note {}', tool_metadata: { id: 'inv-4', wait_for_response: true, type: 'client' } }) });
+  await delay(0);
+  assert.deepEqual(await session.respondToTool('inv-4', {}), { ok: false, reason: 'http_error', status: 404 });
+  assert.deepEqual(await session.respondToTool('inv-4', {}), { ok: false, reason: 'unknown_or_stale' });
+  session.disconnect();
+});
+
 test('respondToTool(id, null) skips a waiting call: the server receives response null', async () => {
   const acks = [];
   const fetch = async (url, init) => {

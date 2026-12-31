@@ -34,6 +34,12 @@ function seconds(v) {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+/** A page index: a whole number from 0, else `null`. */
+function pageIndex(v) {
+  const n = seconds(v);
+  return Number.isInteger(n) ? n : null;
+}
+
 /**
  * The playable fields shared by a gallery video and a clip.
  * @param {Record<string, unknown>} o
@@ -48,8 +54,8 @@ function clipFields(o, ctx) {
     || (pid ? thumbnailUrl(entryId, pid, { width: 480 }) : '');
   const type = safeText(o.type ?? '', 40);
   const isDocument = type.toUpperCase() === 'DOCUMENT';
-  const startPage = seconds(o.startPage ?? o.start_page);
-  const endPage = seconds(o.endPage ?? o.end_page);
+  const startPage = pageIndex(o.startPage ?? o.start_page);
+  const endPage = pageIndex(o.endPage ?? o.end_page);
   const assetId = safeText(o.assetId ?? o.asset_id ?? '', 100);
   return {
     entryId,

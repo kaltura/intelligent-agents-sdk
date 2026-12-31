@@ -481,7 +481,9 @@ export class KalturaChatSession extends Emitter {
       throw err;
     }
     if (gen !== this._sessionGen) { this._pendingToolAcks.delete(id); this._audit('tool.ack', 'fail', { reason: 'session_rebuilt' }); return { ok: false, reason: 'session_rebuilt' }; }
-    // A rejected POST keeps the pending entry, so the app can retry with the same id.
+    // A 404 is final (answered, timed out, or another user's token), so the call is no longer waiting.
+    if (res && res.status === 404) { this._pendingToolAcks.delete(id); this._audit('tool.ack', 'fail', { reason: 'http_error', status: 404 }); return { ok: false, reason: 'http_error', status: 404 }; }
+    // Any other rejected POST keeps the pending entry, so the app can retry with the same id.
     if (res && res.ok === false) { stillWaiting(); this._audit('tool.ack', 'fail', { reason: 'http_error', status: res.status }); return { ok: false, reason: 'http_error', status: res.status }; }
     this._pendingToolAcks.delete(id);
     this._audit('tool.ack', 'success', { action: pending.name });

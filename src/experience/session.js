@@ -2899,8 +2899,8 @@ export class KalturaAvatarSession extends Emitter {
    * `{ok:false, reason:'unknown_or_stale'}` rather than throwing or hanging.
    *
    * `{ok:true}` means the POST returned a 2xx status. An HTTP 4xx/5xx response returns
-   * `{ok:false, reason:'http_error', status}` and keeps the call pending. Retry with the same id only
-   * after a 422, 413 or 5xx. A 404 is final: another user's token, already answered, or timed out.
+   * `{ok:false, reason:'http_error', status}`. Retry with the same id only after a 422, 413 or 5xx.
+   * A 404 is final (another user's token, already answered, or timed out) and drops the pending call.
    * A POST with no answer in 15 s returns `{ok:false, reason:'timeout'}` and also keeps the call pending.
    * @param {string} id `call.toolMetadata.id` from the tool call being acknowledged.
    * @param {object|null} response JSON-serializable result the brain should see: a plain object, or `null` to skip
@@ -2951,7 +2951,9 @@ export class KalturaAvatarSession extends Emitter {
     }
     // A cold reconnect mid-flight replaced the session this POST targeted.
     if (gen !== this._sessionGen) { this._pendingToolAcks.delete(id); this._audit('tool.ack', 'fail', { reason: 'session_rebuilt' }); return { ok: false, reason: 'session_rebuilt' }; }
-    // A rejected POST keeps the pending entry, so the app can retry with the same id.
+    // A 404 is final (answered, timed out, or another user's token), so the call is no longer waiting.
+    if (res && res.status === 404) { this._pendingToolAcks.delete(id); this._audit('tool.ack', 'fail', { reason: 'http_error', status: 404 }); return { ok: false, reason: 'http_error', status: 404 }; }
+    // Any other rejected POST keeps the pending entry, so the app can retry with the same id.
     if (res && res.ok === false) { stillWaiting(); this._audit('tool.ack', 'fail', { reason: 'http_error', status: res.status }); return { ok: false, reason: 'http_error', status: res.status }; }
     this._pendingToolAcks.delete(id);
     this._audit('tool.ack', 'success', { action: pending.name });

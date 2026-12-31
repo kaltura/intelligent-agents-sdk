@@ -658,6 +658,18 @@ test('kickoff: a failed kickoff turn emits warning kickoff_failed and the next s
   assert.equal(session.state, 'connected');
 });
 
+test('respondToTool: a 404 is final and drops the pending call', async () => {
+  const fetch = fakeFetch([
+    { match: '/assistant/tool_response', respond: () => ({ status: 404, body: {} }) },
+    { match: '/assistant/converse', respond: () => ({ body: TOOL_TURN }) },
+  ]);
+  const { session } = newSession({ fetch });
+  await session.connect();
+  await session.sendText('probe');
+  assert.deepEqual(await session.respondToTool('inv-9', { a: 1 }), { ok: false, reason: 'http_error', status: 404 });
+  assert.deepEqual(await session.respondToTool('inv-9', { a: 1 }), { ok: false, reason: 'unknown_or_stale' });
+});
+
 test('respondToTool(id, null) skips the call: the server receives response null', async () => {
   const fetch = fakeFetch([
     { match: '/assistant/tool_response', respond: () => ({ body: {} }) },

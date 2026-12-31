@@ -618,6 +618,12 @@ test('renderClips: non-array gives []; a clip with no entryId and no url is drop
   assert.deepEqual(Object.keys(out[0]).sort(), ['embedUrl', 'endTime', 'entryId', 'startTime', 'thumbnailUrl', 'url']);
 });
 
+test('renderClips: a page that is not a whole number is left out', () => {
+  const [c] = vg.renderClips([{ entry_id: '1_a', type: 'DOCUMENT', start_page: 1.5, end_page: '3' }], CTX);
+  assert.equal('startPage' in c, false);
+  assert.equal(c.endPage, 3);
+});
+
 test('renderClips: a document clip keeps its pages and asset and has no times', () => {
   const [c] = vg.renderClips([{ entry_id: '1_a', start_time: 0, end_time: 0, type: 'DOCUMENT', start_page: 5, end_page: 5, asset_id: '1_asset' }], CTX);
   assert.equal(c.type, 'DOCUMENT');

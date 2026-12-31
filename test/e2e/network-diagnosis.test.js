@@ -40,7 +40,7 @@ test('the probes use the conversation host the session was given', async () => {
   const { session } = newAvatarSession({ fetch: probeFetch(new Set(['www.kaltura.com']), calls), cfg: { timeouts: SHORT, conversationManagerUrl: 'https://cm.example.test/' } });
   const err = await session.connect().then(() => null, (e) => e);
   assert.deepEqual(err.network.blocked, ['cm.example.test']);
-  assert.ok(calls.includes('https://cm.example.test/'));
+  assert.ok(new Set(calls).has('https://cm.example.test/'));
 });
 
 test('a handshake that gets no answer while the hosts answer: reachable', async () => {
@@ -100,5 +100,5 @@ test('the region picks the control host the check compares against', async () =>
   const calls = [];
   const { session } = newAvatarSession({ fetch: probeFetch(new Set(), calls), cfg: { timeouts: SHORT, region: 'frp2' } });
   await session.connect().then(() => null, (e) => e);
-  assert.ok(calls.includes('https://api.frp2.ovp.kaltura.com/'));
+  assert.ok(new Set(calls).has('https://api.frp2.ovp.kaltura.com/'));
 });

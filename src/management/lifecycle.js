@@ -282,12 +282,12 @@ export class Lifecycle {
    * patch sets a `sendInsightEmail` `action` together with `eventConditions`
    * (and an `eventType` of `analysis_updated`, or none). `{ emailOnEveryUpdate:
    * true }` skips it. The webhook rule applies to a webhook `action` the same
-   * way, and `{ webhookOnEveryUpdate: true }` skips it. Before it refuses a
-   * webhook patch with no `eventType`, the SDK reads the stored rule.
+   * way, and `{ webhookOnEveryUpdate: true }` skips it. Both rules also apply to
+   * a patch that sends `eventConditions` and no `action`: the SDK then reads the
+   * stored rule to learn its action and event type.
    *
-   * Send the full `eventConditions` list, not only the new condition. The SDK
-   * cannot see stored conditions, so a patch that leaves out
-   * `eventConditions` is not checked.
+   * Send the full `eventConditions` list, not only the new condition. A patch
+   * that leaves out `eventConditions` is not checked.
    * @param {string} id
    * @param {{name?:string, systemName?:string, eventType?:string, objectType?:string, status?:string, eventConditions?:Array<object>, action?:object}} patch
    * @param {string} ks (admin)
@@ -320,10 +320,34 @@ export class Lifecycle {
         if (patch.eventType !== undefined || /** @type {any} */ (await this.get(id, ks))?.eventType === 'analysis_updated') throw err;
       }
     }
+    if (patch.eventConditions !== undefined && patch.action === undefined && (patch.objectType ?? 'thread') === 'thread'
+      && (patch.eventType === undefined || patch.eventType === 'analysis_updated')) {
+      await this._requireStoredTrigger(id, patch, ks, opts);
+    }
     /** @type {Record<string,unknown>} */
     const wire = { id };
     for (const f of fields) if (patch[f] !== undefined) wire[f] = patch[f];
     return (await this._.agentic('lifecycle/update', wire, ks, { idempotencyKey: uuidv4() })).data;
+  }
+
+  /**
+   * The trigger checks for a patch that changes conditions and keeps the stored
+   * action. Reads the rule only when the new conditions name no insight key.
+   * @param {string} id @param {{eventType?:string, eventConditions?:Array<object>}} patch
+   * @param {string} ks @param {{emailOnEveryUpdate?:boolean, webhookOnEveryUpdate?:boolean}} opts
+   * @private
+   */
+  async _requireStoredTrigger(id, patch, ks, opts) {
+    try {
+      requireEmailTrigger(patch.eventConditions, 'lifecycle.update');
+      return;
+    } catch {
+      const stored = /** @type {any} */ (await this.get(id, ks));
+      if ((patch.eventType ?? stored?.eventType) !== 'analysis_updated') return;
+      const type = stored?.action?.actionType;
+      if (type === 'sendInsightEmail' && opts.emailOnEveryUpdate !== true) requireEmailTrigger(patch.eventConditions, 'lifecycle.update');
+      if (WEBHOOK_ACTIONS.includes(type) && opts.webhookOnEveryUpdate !== true) requireWebhookTrigger(patch.eventConditions, type, 'lifecycle.update');
+    }
   }
 
   /**
