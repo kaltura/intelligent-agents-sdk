@@ -9,6 +9,8 @@ updates:
       - "/.github/actions/*"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     # codeql-action/init and codeql-action/analyze must run at the same
     # version; a bump to one alone fails the CodeQL job with a version
     # mismatch. One grouped PR keeps them in step.
@@ -16,6 +18,20 @@ updates:
       codeql-action:
         patterns:
           - "github/codeql-action*"
+  - package-ecosystem: "npm"
+    directories:
+      - "/"
+      - "/.github/ci-tools/claude-code"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+  - package-ecosystem: "pip"
+    directory: "/.github/ci-tools/semgrep"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
   # intelligent-agents-sdk-site is this same repo, checked out as a worktree
   # on gh-pages-src — Dependabot only ever reads config from a repo's default
   # branch, so this entry (not one committed under gh-pages-src) is what
@@ -25,6 +41,8 @@ updates:
     target-branch: "gh-pages-src"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
   # The site's own workflows (pages.yml, the real generate-docs.yml) live on
   # gh-pages-src too, pinned to commit SHA like the ones on main.
   - package-ecosystem: "github-actions"
@@ -32,3 +50,5 @@ updates:
     target-branch: "gh-pages-src"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7

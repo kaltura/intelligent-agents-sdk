@@ -1,5 +1,5 @@
 name: Node and npm dependencies
-description: Set up Node.js and run npm ci, with short network timeouts and up to 3 tries.
+description: Set up Node.js and run npm ci without install scripts, with short network timeouts and up to 3 tries.
 inputs:
   node-version:
     description: Node.js version.
@@ -10,7 +10,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: ${{ inputs.node-version }}
         cache: ${{ inputs.cache }}
@@ -23,7 +23,7 @@ runs:
         npm_config_fetch_retries: '4'
       run: |
         for i in 1 2 3; do
-          if timeout 180 npm ci --no-audit --no-fund --prefer-offline; then exit 0; fi
+          if timeout 180 npm ci --ignore-scripts --no-audit --no-fund --prefer-offline; then exit 0; fi
           if [ "$i" -lt 3 ]; then
             echo "::warning title=npm ci retried::Try $i of 3 failed. Trying again."
             sleep $((i * 10))

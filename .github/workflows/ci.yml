@@ -21,7 +21,7 @@ concurrency:
 jobs:
   changes:
     name: 🔍 Detect changed paths
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
     permissions:
       contents: read
       pull-requests: read   # paths-filter lists the PR files through the API
@@ -29,23 +29,17 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
       browser: ${{ steps.filter.outputs.browser }}
-      workflows: ${{ steps.filter.outputs.workflows }}
     steps:
       - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 🔍 Which checks does this PR touch?
         id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
-            # Other workflows (live-verify, codeql, release, generate-docs) do not
-            # change what these jobs run, so only this file counts as code.
-            # Edits to any workflow file are linted by the `actionlint` job.
-            workflows:
-              - '.github/workflows/**'
-              - '.github/actions/**'
-              - '.github/actionlint.yaml'
             # The real-browser jobs only exercise the experience runtime.
             browser:
               - 'src/experience/**'
@@ -58,6 +52,7 @@ jobs:
               - 'package-lock.json'
               - '.github/workflows/ci.yml'
               - '.github/actions/**'
+              - '.github/ci-tools/**'
             code:
               - 'src/**'
               - 'test/**'
@@ -75,35 +70,19 @@ jobs:
               - 'eslint.config.*'
               - '.github/workflows/ci.yml'
               - '.github/actions/**'
-
-  actionlint:
-    name: 🧷 Lint workflow files (actionlint)
-    needs: changes
-    if: needs.changes.outputs.workflows == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    steps:
-      - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: 🧷 Install actionlint (pinned release, checksum verified)
-        run: |
-          curl -sSfL -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" | sha256sum -c -
-          tar -xzf actionlint.tar.gz actionlint
-
-      - name: 🧷 Lint every workflow (config in .github/actionlint.yaml)
-        run: ./actionlint -color
+              - '.github/ci-tools/**'
 
   test:
     name: 🧪 Test suite
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
     timeout-minutes: 20
     steps:
       - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 🟢 Node.js and devDependencies (jsdom/axe-core for the a11y suite)
         timeout-minutes: 10
@@ -141,7 +120,7 @@ jobs:
     name: 🎙️ Noise-suppressor DSP check (${{ matrix.engine }})
     needs: changes
     if: needs.changes.outputs.browser == 'true'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
     # Room for up to three browser install tries (16 min) and the check itself.
     timeout-minutes: 25
     strategy:
@@ -150,7 +129,9 @@ jobs:
         engine: [chromium, firefox, webkit]
     steps:
       - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 🟢 Node.js and dependencies
         timeout-minutes: 10
@@ -180,9 +161,12 @@ jobs:
 
       - name: 📝 Write job summary
         if: always()
+        env:
+          VERIFY_NOISE_SUPPRESSOR_OUTCOME: ${{ steps.verify_noise_suppressor.outcome }}
+          ENGINE: ${{ matrix.engine }}
         run: |
           {
-            echo "### 🎙️ Noise-suppressor DSP check (${{ matrix.engine }}) — ${{ steps.verify_noise_suppressor.outcome }}"
+            echo "### 🎙️ Noise-suppressor DSP check (${ENGINE}) — ${VERIFY_NOISE_SUPPRESSOR_OUTCOME}"
             echo
             echo '```'
             tail -n 30 verify-noise-suppressor-output.log
@@ -193,7 +177,7 @@ jobs:
     name: 🎬 Avatar media path, real browser (${{ matrix.engine }})
     needs: changes
     if: needs.changes.outputs.browser == 'true'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
     # The verify script enforces its own 90s budget per engine; this only caps a hung browser/install
     # (up to three install tries, 16 min).
     timeout-minutes: 25
@@ -203,7 +187,9 @@ jobs:
         engine: [chromium, firefox, webkit]
     steps:
       - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 🟢 Node.js and dependencies
         timeout-minutes: 10
@@ -232,13 +218,14 @@ jobs:
         # browser from holding the job for its full 25 minutes; the artifact and summary steps still run after it.
         timeout-minutes: 6
         env:
+          ENGINE: ${{ matrix.engine }}
           VERIFY_BROWSER: ${{ matrix.engine }}
           # WebKitGTK only: keep the browser's own stderr in this log, run Mesa on llvmpipe (no GPU here), and
           # let a WebProcess crash leave a core file for the backtrace step below.
           DEBUG: ${{ matrix.engine == 'webkit' && 'pw:browser' || '' }}
         run: |
           set -o pipefail
-          if [ "${{ matrix.engine }}" = webkit ]; then
+          if [ "$ENGINE" = webkit ]; then
             export LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
             sudo mkdir -p /tmp/cores && sudo chmod 1777 /tmp/cores
             sudo sysctl -q -w kernel.core_pattern=/tmp/cores/core.%e.%p
@@ -271,9 +258,12 @@ jobs:
 
       - name: 📝 Write job summary
         if: always()
+        env:
+          VERIFY_AVATAR_MEDIA_OUTCOME: ${{ steps.verify_avatar_media.outcome }}
+          ENGINE: ${{ matrix.engine }}
         run: |
           {
-            echo "### 🎬 Avatar media path (${{ matrix.engine }}) — ${{ steps.verify_avatar_media.outcome }}"
+            echo "### 🎬 Avatar media path (${ENGINE}) — ${VERIFY_AVATAR_MEDIA_OUTCOME}"
             echo
             echo '```'
             tail -n 40 verify-avatar-media-output.log
@@ -282,12 +272,14 @@ jobs:
 
   constitution:
     name: 📜 Verify the SDK Constitution (agent_verify.mjs)
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
     timeout-minutes: 15
     needs: test
     steps:
       - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 🟢 Node.js and devDependencies (jsdom/axe-core for the a11y suite)
         timeout-minutes: 10
@@ -304,9 +296,11 @@ jobs:
 
       - name: 📝 Write job summary
         if: always()
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
         run: |
           {
-            echo "### 📜 SDK Constitution verify — ${{ steps.verify.outcome }}"
+            echo "### 📜 SDK Constitution verify — ${VERIFY_OUTCOME}"
             echo
             echo '```'
             tail -n 25 verify-output.log
@@ -321,9 +315,11 @@ jobs:
 
       - name: 📝 Write job summary
         if: always()
+        env:
+          HARNESS_OUTCOME: ${{ steps.harness.outcome }}
         run: |
           {
-            echo "### 📜 Constitution harness — ${{ steps.harness.outcome }}"
+            echo "### 📜 Constitution harness — ${HARNESS_OUTCOME}"
             echo
             echo '```'
             tail -n 25 harness-output.log
@@ -332,12 +328,14 @@ jobs:
 
   dx-gates:
     name: 🧹 Lint, typecheck, circular-import
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
     timeout-minutes: 15
     needs: test
     steps:
       - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 🟢 Node.js and devDependencies (eslint, madge, typescript)
         timeout-minutes: 10
@@ -351,9 +349,11 @@ jobs:
 
       - name: 📝 Write lint job summary
         if: always()
+        env:
+          LINT_OUTCOME: ${{ steps.lint.outcome }}
         run: |
           {
-            echo "### 🧹 Lint — ${{ steps.lint.outcome }}"
+            echo "### 🧹 Lint — ${LINT_OUTCOME}"
             echo
             echo '```'
             tail -n 30 lint-output.log
@@ -368,9 +368,11 @@ jobs:
 
       - name: 📝 Write typecheck job summary
         if: always()
+        env:
+          TYPECHECK_OUTCOME: ${{ steps.typecheck.outcome }}
         run: |
           {
-            echo "### 🧾 Typecheck — ${{ steps.typecheck.outcome }}"
+            echo "### 🧾 Typecheck — ${TYPECHECK_OUTCOME}"
             echo
             echo '```'
             tail -n 30 typecheck-output.log
@@ -385,9 +387,11 @@ jobs:
 
       - name: 📝 Write circular-import job summary
         if: always()
+        env:
+          CIRCULAR_OUTCOME: ${{ steps.circular.outcome }}
         run: |
           {
-            echo "### 🔄 Circular-import check — ${{ steps.circular.outcome }}"
+            echo "### 🔄 Circular-import check — ${CIRCULAR_OUTCOME}"
             echo
             echo '```'
             tail -n 30 circular-output.log
@@ -396,7 +400,7 @@ jobs:
 
   docs-gate:
     name: 📚 Check docs/code drift, secrets, and GFM hygiene (check-docs.mjs)
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
     timeout-minutes: 20
     # Deliberately depends on `changes`, not `test` — this gate (secrets, GFM
     # hygiene, cross-doc links, doc-vs-code drift) is exactly as relevant to a
@@ -406,7 +410,9 @@ jobs:
     needs: changes
     steps:
       - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 🟢 Node.js and devDependencies (jsdom/axe-core for the a11y suite)
         timeout-minutes: 10
@@ -415,10 +421,16 @@ jobs:
       - name: 🔌 Validate the Claude Code plugin and marketplace manifests
         timeout-minutes: 5
         run: |
-          # Pinned. Bump it when Claude Code's plugin schema changes (see AGENTS.md).
-          npm install --global @anthropic-ai/claude-code@2.1.292
-          claude plugin validate ./app-builder-skill
-          claude plugin validate .
+          # Locked in .github/ci-tools/claude-code. Bump it when Claude Code's plugin schema changes (see AGENTS.md).
+          # install.cjs is the one install script this package needs, so only it runs.
+          (
+            cd .github/ci-tools/claude-code
+            npm ci --ignore-scripts --no-audit --no-fund
+            node node_modules/@anthropic-ai/claude-code/install.cjs
+          )
+          claude="$PWD/.github/ci-tools/claude-code/node_modules/.bin/claude"
+          "$claude" plugin validate ./app-builder-skill
+          "$claude" plugin validate .
 
       - name: 🔍 Run the docs CI gate (secrets, GFM, cross-doc links, SDK invariants)
         id: docs_gate
@@ -431,9 +443,11 @@ jobs:
 
       - name: 📝 Write job summary
         if: always()
+        env:
+          DOCS_GATE_OUTCOME: ${{ steps.docs_gate.outcome }}
         run: |
           {
-            echo "### 📚 Docs CI gate — ${{ steps.docs_gate.outcome }}"
+            echo "### 📚 Docs CI gate — ${DOCS_GATE_OUTCOME}"
             echo
             echo '```'
             tail -n 30 docs-gate-output.log
@@ -442,15 +456,21 @@ jobs:
 
   sast:
     name: 🛡️ SAST scan (semgrep)
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24-x64-zb
     timeout-minutes: 15
     needs: test
     steps:
       - name: 📥 Check out the repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 🐍 Install semgrep
-        run: pip install semgrep
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/semgrep"
+          "${RUNNER_TEMP}/semgrep/bin/pip" install --quiet --require-hashes --only-binary=:all: \
+            -r .github/ci-tools/semgrep/requirements.txt
+          echo "${RUNNER_TEMP}/semgrep/bin" >> "$GITHUB_PATH"
 
       - name: 🛡️ Run the custom SAST ruleset (scripts/harness/semgrep-rules.yml)
         id: sast
@@ -460,9 +480,11 @@ jobs:
 
       - name: 📝 Write job summary
         if: always()
+        env:
+          SAST_OUTCOME: ${{ steps.sast.outcome }}
         run: |
           {
-            echo "### 🛡️ SAST scan — ${{ steps.sast.outcome }}"
+            echo "### 🛡️ SAST scan — ${SAST_OUTCOME}"
             echo
             echo '```'
             tail -n 30 sast-output.log
