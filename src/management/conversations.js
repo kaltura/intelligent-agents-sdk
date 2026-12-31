@@ -169,7 +169,7 @@ export class Conversations {
 
   /**
    * Send a message and stream the response as an async iterator of segments.
-   * WRITE — appends to thread memory (unless `add_message_in_db` is `false`). Needs a non-admin token: a
+   * WRITE — appends to thread memory (unless `add_message_in_db` is `false` on an admin-session token). Needs a non-admin token: a
    * CONVERSATION or AGENT token. Mint it with an agent id (`agentId` on
    * either) so the thread carries the real `agent_id` for lifecycle-rule
    * matching. HTTP converse is HEADLESS TEXT ONLY: it never
@@ -200,7 +200,7 @@ export class Conversations {
    * console.log(reply.text);
    *
    * @param {object} opts {userMessage, threadId?, sse?, model_type?, force_experience?, request_vars?, capabilities?, context_id?, context_type?, preload_entry_ids?, exclude_entry_ids?, metadata?, add_message_in_db?, shared_message_id?, signal?}
-   *   `add_message_in_db` is a boolean. `false` runs the turn without storing it, so the thread keeps its messages. The SDK sends the request once and never replays it. `shared_message_id` is a non-empty message id string that starts a new thread from that message. A bad value throws `validation_error` before the converse request.
+   *   `add_message_in_db` is a boolean. `false` runs the turn without storing it, so the thread keeps its messages. It works only for a token minted with `sessionType: 'admin'`: with a user token the server stores the turn. The SDK sends the request once and never replays it. `shared_message_id` is a non-empty message id string that starts a new thread from that message. A bad value throws `validation_error` before the converse request.
    *   `context_type` is one of `entry|category|ancestor_category|global`, `context_id` a non-empty string (an entry id like `0_abcd1234` when `context_type` is `entry`),
    *   `preload_entry_ids`/`exclude_entry_ids` arrays of entry ids, `metadata` `{voice_start_time?, voice_end_time?}` finite numbers. A bad value throws `validation_error` before the converse request; any other key is not sent.
    *   `force_experience` must be one of EXPERIENCES (markdown|summarization|flashcards|avatar_only); anything else throws `validation_error` before any request is sent.
