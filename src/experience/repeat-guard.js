@@ -7,6 +7,7 @@
  * call whose count passes its `toolRepeatLimit`.
  *
  * The count starts over when the user does something: speaks, taps, clicks, or sends text from a key press or a click.
+ * An app marks user input the browser cannot see with `fromUser`.
  * It also starts over when the app sends text after a pause, because a loop answers at once.
  *
  * It keeps counts and the texts the app sent. It holds no timers and never sends anything.
@@ -47,7 +48,7 @@ export class RepeatGuard {
 
   /**
    * Text was sent.
-   * @param {boolean} byUser It came from a key press or a click (see {@link inUserGesture}).
+   * @param {boolean} byUser It is the user's input: sent from a key press or a click (see {@link inUserGesture}), or marked `fromUser`.
    * @param {number} quietMs How long the conversation has been quiet.
    * @param {string} [text] The text, on a session with a microphone. {@link replyStarted} uses it to tell the reply
    *   to this text from a reply to the user's voice.
@@ -63,19 +64,18 @@ export class RepeatGuard {
   /**
    * A reply starts, on a session with a microphone. The id of a reply carries the words it answers, and they end with
    * the newest input. So a reply whose words end with a text the app sent in the last {@link REPEAT_PAUSE_MS} answers
-   * the app. A new request that answers no app text is the user speaking. Text with no letters or digits matches any
-   * reply.
-   * @param {boolean} newRequest It begins a new request, not a continuation of the one before.
+   * the app. Any other reply answers the user's voice, whether the user started a new request or spoke over the reply
+   * before. Text with no letters or digits matches any reply.
    * @param {unknown} speechId The id of the reply.
    */
-  replyStarted(newRequest, speechId) {
+  replyStarted(speechId) {
     if ((speechId && speechId === this._replyId) || isServerLine(speechId)) return;   // the frame came twice, or the line answers nobody
     this._replyId = speechId;
     const said = plainWords(userWords(speechId));
     const since = this._now() - REPEAT_PAUSE_MS;
     const answered = this._appTexts.findIndex((sent) => sent.at > since && said.endsWith(sent.words));
     if (answered >= 0) this._appTexts.splice(0, answered + 1);   // and every text the app sent before it
-    else if (newRequest) this.startOver();
+    else this.startOver();
   }
 
   /**

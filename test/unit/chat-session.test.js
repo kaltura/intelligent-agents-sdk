@@ -531,6 +531,46 @@ test('no brainStalled while a client tool waits for the app, and the watch resum
   assert.ok(stalls.every(Boolean), 'nothing was reported while the viewer was answering');
 });
 
+test('brainStalled reports a call that waits for a reply and reached no handler', async () => {
+  for (const [what, register, cfg] of [
+    ['invalid arguments', (session) => session.onToolCall('ask_form', () => {}, { name: { type: 'str', required: true } }), {}],
+    ['stopped', (session) => session.onToolCall('ask_form', (args, call) => session.respondToTool(call.toolMetadata.id, { a: 1 })), { toolRepeatLimit: 1 }],
+  ]) {
+    const fetch = timedFetch([
+      { delayMs: 0, text: WAIT_CALL },
+      { delayMs: 350, text: seg({ type: 'text', content: 'Thanks.' }) + '\n' },
+    ]);
+    const { session } = newSession({ fetch, cfg: { brainStallMs: 100, ...cfg } });
+    await session.connect();
+    const stalls = [];
+    session.on('brainStalled', () => stalls.push(1));
+    register(session);
+    if (what === 'stopped') await session.sendText('first');   // the handler answers this one, and the next is stopped
+    stalls.length = 0;
+    await session.sendText('hi');
+    assert.ok(stalls.length >= 1, what);
+    session.disconnect();
+  }
+});
+
+test('respondToTool on a stopped call starts the stall window again', async () => {
+  const fetch = timedFetch([
+    { delayMs: 0, text: WAIT_CALL },
+    { delayMs: 600, text: seg({ type: 'text', content: 'Thanks.' }) + '\n' },
+  ]);
+  const { session } = newSession({ fetch, cfg: { brainStallMs: 200, toolRepeatLimit: 1 } });
+  await session.connect();
+  session.onToolCall('ask_form', (args, call) => session.respondToTool(call.toolMetadata.id, { a: 1 }));
+  await session.sendText('first', null);   // the handler answers this one, and the next is stopped
+  let answeredAt = 0; let stalledAt = 0;
+  session.on('toolCallStopped', ({ call }) => setTimeout(() => { answeredAt = Date.now(); session.respondToTool(call.toolMetadata.id, { a: 1 }); }, 150));
+  session.on('brainStalled', () => { stalledAt ||= Date.now(); });
+  await session.sendText('hi');
+  assert.ok(answeredAt && stalledAt, 'the call was answered, and the slow reply was reported');
+  assert.ok(stalledAt - answeredAt >= 150, `the window started again with the answer (${stalledAt - answeredAt} ms)`);
+  session.disconnect();
+});
+
 test('respondToTool refuses a non-number for a number field of a form', async () => {
   const call = seg({ type: 'tool', content: 'show_user_properties_form {"form_id": 0}', tool_metadata: { id: 'inv-f', wait_for_response: true, args: { sections: [{ fields: [{ key: 'team_size', type: 'number' }] }] } } }) + '\n';
   const fetch = fakeFetch([
@@ -710,6 +750,12 @@ test('repeat guard: a handler that answers every call with sendText() is stopped
 test('repeat guard: text the user sends from a key press or a click is never stopped', async () => {
   const r = await chatLoop({ rounds: 50, send: (session) => withUserGesture(true, () => session.sendText('Next slide.')) });
   assert.deepEqual(r, { ran: 50, stopped: [] });
+});
+
+test('repeat guard: text the app marks with fromUser is the user\'s, with no browser to say so', async () => {
+  const r = await chatLoop({ rounds: 50, send: (session) => session.sendText('Next slide.', { fromUser: true }) });
+  assert.deepEqual(r, { ran: 50, stopped: [] });
+  assert.equal((await chatLoop({ rounds: 50, send: (session) => session.sendText('Next slide.', /** @type {any} */ ({ fromUser: 1, byUser: true })) })).ran, 30, 'only fromUser: true counts');
 });
 
 test('repeat guard: app text sent after a pause is never stopped, and the pause is counted from the end of the last turn', async () => {

@@ -623,6 +623,193 @@ test('repeat guard: text typed in tap-to-talk mode is not a tap', async () => {
   await done();
 });
 
+// What the user lives through. A real user's command must run, whatever the app and the server do around it.
+
+/** A reply with a call and a spoken line. It plays to its end, or with `cutOff` the user speaks over it. */
+function spoken(socket, advance, speechId, { text = 'next_slide {}', cutOff = false } = {}) {
+  begin(socket, speechId);
+  advance(600); call(socket, speechId, text);
+  socket.server('agent_raw_text', { speechId, delta: JSON.stringify({ type: 'avatar', content: 'Sure thing.' }) });
+  advance(800); finish(socket, speechId);
+  socket.server('stvStartedTalking', {});
+  advance(1500);
+  if (cutOff) socket.server('agentInterrupted', {});
+  socket.server('stvFinishedTalking', { agentContent: cutOff ? 'Sure' : 'Sure thing.' });
+  advance(cutOff ? 200 : 3000);
+}
+/** A session at the limit: one voice command, then the app repeats it until the next one would be stopped. */
+async function atTheLimit(cfg = {}, script = {}) {
+  const o = await live({ toolRepeatLimit: 3, ...cfg }, script);
+  opening(o.socket);
+  o.ran = []; o.stopped = [];
+  o.session.on('toolCallStopped', (p) => o.stopped.push(p.count));
+  o.session.onToolCall('next_slide', () => o.ran.push(1));
+  spoken(o.socket, o.advance, id('voice'));
+  for (let i = 0; i < 2; i++) { await appText(o); spoken(o.socket, o.advance, id(`lim${i}`, 'Done.')); }
+  assert.deepEqual([o.ran.length, o.stopped], [3, []]);
+  return o;
+}
+
+test('user: a voice command spoken over the reply to app text starts the count over, also when it continues the request', async () => {
+  const o = await atTheLimit();
+  await appText(o);
+  spoken(o.socket, o.advance, id('r1', 'Done.'), { text: 'other {}', cutOff: true });   // the avatar answers the app, the user speaks over it
+  spoken(o.socket, o.advance, id('v1', 'Go back.'), { text: 'prev_slide {}' });
+  assert.equal(o.starts.at(-1).isNewTurn, false, 'the turn state takes it for the same request');
+  await appText(o);
+  spoken(o.socket, o.advance, id('r2', 'Done.'));
+  assert.deepEqual([o.ran.length, o.stopped], [4, []]);
+  await o.done();
+});
+
+test('user: a narrating app never stops a voice command, whenever its handler sends the narration', async () => {
+  for (const when of ['at once', 'after the reply']) {
+    const { session, socket, advance, done } = await live({ toolRepeatLimit: 3 });
+    opening(socket);
+    const ran = []; const stopped = [];
+    session.on('toolCallStopped', (p) => stopped.push(p.count));
+    session.onToolCall('next_slide', () => { ran.push(1); if (when === 'at once') session.speak('Describe this slide.'); });
+    for (let i = 0; i < 40; i++) {
+      const voice = id(`v${i}`);
+      begin(socket, voice); advance(600); call(socket, voice);
+      await new Promise((r) => setTimeout(r, 0));
+      socket.server('agent_raw_text', { speechId: voice, delta: JSON.stringify({ type: 'avatar', content: 'Sure thing.' }) });
+      if (when === 'after the reply') { advance(800); finish(socket, voice); socket.server('stvStartedTalking', {}); advance(2500); socket.server('stvFinishedTalking', { agentContent: 'Sure thing.' }); advance(500); await session.speak('Describe this slide.'); }
+      spoken(socket, advance, id(`n${i}`, 'Describe this slide.'), { text: 'show_notes {}' });   // the narration, with a call of its own
+    }
+    assert.deepEqual([ran.length, stopped], [40, []], when);
+    await done();
+  }
+});
+
+test('user: a command repeated by tap-to-talk is never stopped', async () => {
+  const { session, socket, advance, done } = await live({ toolRepeatLimit: 3 }, { clientConfig: { isTapToTalk: true, interruptionsEnabled: true } });
+  opening(socket);
+  const ran = []; const stopped = [];
+  session.on('toolCallStopped', (p) => stopped.push(p.count));
+  session.onToolCall('next_slide', () => ran.push(1));
+  for (let i = 0; i < 40; i++) {
+    session.startTapToTalk(); session.endTapToTalk();
+    spoken(socket, advance, `t${i}-tap-to-talk-Next slide.`);
+  }
+  assert.deepEqual([ran.length, stopped], [40, []]);
+  await done();
+});
+
+test('user: input the browser cannot see is the user\'s when the app says so with fromUser', async () => {
+  const button = async ({ session, socket }) => { await session.speak('Next slide.', { fromUser: true }); socket.server('agentTurnToTalk', { userTranscription: 'Next slide.' }); return 'Next slide.'; };
+  const r = await repeat({ rounds: 50, between: button, cfg: { toolRepeatLimit: 3 } });
+  assert.deepEqual([r.ran, r.stopped.length], [50, 0]);
+  const { session, socket, done } = await live();
+  const sent = mock.method(session._repeatGuard, 'textSent');
+  const held = session.speak('Next slide.', { fromUser: true });   // held behind the opening
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  opening(socket);
+  assert.equal(await held, true);
+  await session.speak('Next slide.', { fromUser: false }); await session.speak('Next slide.', /** @type {any} */ ({ fromUser: 1 }));
+  assert.deepEqual(sent.mock.calls.map((c) => c.arguments[0]), [true, false, false], 'only true counts');
+  await done();
+});
+
+test('user: after a stop, anything the user does gets the next call through', async () => {
+  const acts = {
+    'speaks': async () => 'Next slide.',
+    'speaks the words the app sends': async () => 'Done.',
+    'clicks a rendered element': async (o) => { o.session.notifyHtmlElementClick({ htmlText: 'Next' }); return 'Next'; },
+    'sends text from a key press': async (o) => withUserGesture(true, () => appText(o)),
+    'presses a button the app marks with fromUser': async (o) => { await o.session.speak('Done.', { fromUser: true }); return 'Done.'; },
+    'waits 30 s, then the app sends text': async (o) => { o.advance(REPEAT_PAUSE_MS); return appText(o); },
+  };
+  for (const [what, act] of Object.entries(acts)) {
+    const o = await atTheLimit();
+    await appText(o);
+    spoken(o.socket, o.advance, id('s1', 'Done.'));
+    assert.deepEqual([o.ran.length, o.stopped], [3, [4]], 'stopped');
+    const words = await act(o);
+    spoken(o.socket, o.advance, id('u1', words));
+    assert.deepEqual([o.ran.length, o.stopped], [4, [4]], what);
+    await o.done();
+  }
+});
+
+test('user: a call that waits for a reply and reached no handler is reported as a stall, not as the app taking its time', async () => {
+  for (const [what, cfg, text, stalls] of [
+    ['a call the handler got', { toolRepeatLimit: 3 }, 'next_slide {}', 0],
+    ['a stopped call', { toolRepeatLimit: 1 }, 'next_slide {}', 1],
+    ['a call with invalid arguments', { toolRepeatLimit: 3 }, 'goto_slide {}', 1],
+  ]) {
+    const { session, socket, advance, done } = await live({ brainStallMs: 1000, ...cfg });
+    opening(socket);
+    const seen = [];
+    session.on('brainStalled', (p) => seen.push(p.count));
+    session.onToolCall('next_slide', () => {});
+    session.onToolCall('goto_slide', () => {}, { slide_num: { type: 'int', required: true } });
+    spoken(socket, advance, id('voice'));
+    await appText({ session, socket });
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const speechId = id('w1', 'Done.');
+      begin(socket, speechId); advance(600);
+      socket.server('agent_raw_text', { speechId, delta: JSON.stringify({ type: 'tool', content: text, tool_metadata: { id: 'inv-1', wait_for_response: true, type: 'client' } }) });
+      mock.timers.tick(1000);
+      assert.equal(seen.length, stalls, what);
+    } finally { mock.timers.reset(); }
+    await done();
+  }
+});
+
+test('user: an answer to a stopped call starts the stall window again', async () => {
+  const { session, socket, advance, done } = await live({ brainStallMs: 1000, toolRepeatLimit: 1 });
+  opening(socket);
+  const seen = [];
+  session.on('brainStalled', (p) => seen.push(p.count));
+  session.onToolCall('next_slide', () => {});
+  spoken(socket, advance, id('voice'));
+  await appText({ session, socket });
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const speechId = id('w1', 'Done.');
+    begin(socket, speechId); advance(600);
+    socket.server('agent_raw_text', { speechId, delta: JSON.stringify({ type: 'tool', content: 'next_slide {}', tool_metadata: { id: 'inv-1', wait_for_response: true, type: 'client' } }) });
+    mock.timers.tick(900);
+    const answered = session.respondToTool('inv-1', { status: 'skipped' });
+    mock.timers.tick(900);
+    assert.equal(seen.length, 0, 'the agent has a full window to reply to the answer');
+    mock.timers.tick(100);
+    assert.equal(seen.length, 1, 'and a reply that never comes is still reported');
+    assert.deepEqual(await answered, { ok: true });
+  } finally { mock.timers.reset(); }
+  await done();
+});
+
+test('user: speak() takes null options', async () => {
+  const { session, socket, done } = await live();
+  opening(socket);
+  assert.equal(await session.speak('Next slide.', null), true);
+  await done();
+});
+
+test('user: with no loop, the guard changes nothing the app sees', async () => {
+  const conversation = async (toolRepeatLimit) => {
+    const { session, socket, advance, done } = await live({ toolRepeatLimit });
+    opening(socket);
+    const seen = [];
+    for (const name of ['toolCall', 'toolCallResult', 'toolCallInvalid', 'toolCallStopped', 'toolSpiralDetected', 'toolSpiralRecovering', 'turnStart', 'warning']) session.on(name, (p) => seen.push([name, p?.call?.name ?? p?.name ?? p?.code ?? p?.isNewTurn]));
+    session.onToolCall('next_slide', () => 'ok');
+    for (let i = 0; i < 12; i++) {
+      spoken(socket, advance, id(`v${i}`));                                        // voice
+      await appText({ session, socket }); spoken(socket, advance, id(`a${i}`, 'Done.'));   // the app, once
+      if (i % 3 === 0) spoken(socket, advance, id(`c${i}`, 'Go on.'), { text: 'other {}', cutOff: true });
+      if (i % 4 === 0) { session.notifyHtmlElementClick({ htmlText: 'Next' }); spoken(socket, advance, `k${i}-html-element-click-Next`); }
+    }
+    await done();
+    return seen;
+  };
+  const guarded = await conversation(3);   // a low limit: a missed reset would show as a stopped call
+  assert.ok(guarded.length > 40);
+  assert.deepEqual(guarded, await conversation(0));
+});
+
 test('repeat guard: toolRepeatLimit sets it and 0 turns it off, whatever hardToolSpiralLimit is', async () => {
   assert.equal((await repeat({ rounds: 20, between: appText, cfg: { toolRepeatLimit: 5 } })).ran, 5);
   assert.equal((await repeat({ rounds: 50, between: appText, cfg: { toolRepeatLimit: 0 } })).ran, 50);
@@ -639,7 +826,7 @@ test('repeat guard: a stopped call that waits for a reply can still be answered'
   for (const [n, words] of [['a1'], ['b2', 'Done.']]) {
     begin(socket, id(n, words)); advance(600);
     socket.server('agent_raw_text', { speechId: id(n, words), delta: JSON.stringify({ type: 'tool', content: 'next_slide {}', tool_metadata: { id: `inv-${n}`, wait_for_response: true, type: 'client' } }) });
-    if (n === 'a1') { await session.respondToTool('inv-a1', { status: 'ok' }); played(socket, advance, id('a1x'), { text: 'other {}' }); await appText({ session, socket }); }
+    if (n === 'a1') { await session.respondToTool('inv-a1', { status: 'ok' }); advance(800); finish(socket, id('a1')); socket.server('stvStartedTalking', {}); advance(2500); socket.server('stvFinishedTalking', { agentContent: 'Sure thing.' }); advance(3000); await appText({ session, socket }); }
   }
   assert.deepEqual(await Promise.all(answers), [{ ok: true }]);
   await done();

@@ -192,12 +192,14 @@ An agent can retry the same client command again and again instead of narrating.
 
 | Starts the count over | How the SDK knows |
 |---|---|
-| The user speaks | A new request whose reply does not answer text your app sent in the last 30 s. The server's own lines (opening, check-in, goodbye) do not count |
+| The user speaks | A reply that does not answer text your app sent in the last 30 s. The server's own lines (opening, check-in, goodbye) do not count |
 | The user taps or clicks | `endTapToTalk()`, `notifyHtmlElementClick()` |
-| The user types or presses a button | Text sent within a few seconds of a key press or a click (`navigator.userActivation`). Where nothing reports it (an older browser, Node.js), the text counts as your app's |
+| The user types or presses a button | Text sent within a few seconds of a key press or a click (`navigator.userActivation`), or sent with `{ fromUser: true }` |
 | Your app sends text after a pause | 30 s or more after the last reply went quiet |
 
-A stopped call runs no handler. Each call has its own count, so calls that take turns are stopped too. The SDK keeps the counts of the 32 calls that ran most recently. If the tool waits for a reply (`waitForResponse`), answer it from `toolCallStopped` with `respondToTool(call.toolMetadata.id, ...)`. Without an answer the agent waits for the tool's `timeout`. An app that repeats one call on purpose, such as a timed slide show, can raise `toolRepeatLimit` or set it to `0`.
+The SDK cannot see every user input. A button on a host page outside the iframe, a message your server passes on, and text sent more than a few seconds after the click all count as your app's. Send those with `speak(text, { fromUser: true })` or `sendText(text, { fromUser: true })`. Never set it for text your code sends on its own. Text your app sends while the user is speaking can be answered together with their words, and that reply then counts as your app's.
+
+A stopped call runs no handler. Each call has its own count, so calls that take turns are stopped too. The SDK keeps the counts of the 32 calls that ran most recently. If the tool waits for a reply (`waitForResponse`), answer it from `toolCallStopped` with `respondToTool(call.toolMetadata.id, ...)`. Without an answer the agent waits for the tool's `timeout`, and `brainStalled` reports the silence when the reply had said nothing yet. An app that repeats one call on purpose, such as a timed slide show, can raise `toolRepeatLimit` or set it to `0`.
 
 Set `recoverFromSpiral:false` to resend the turn yourself from `lastTurnText`. Set any of the limits to `0` to turn that step off. Options and a code sample: [README § Resilience: agent stalls and tool-call spirals](../../README.md#resilience-agent-stalls-and-tool-call-spirals). Prompt-side prevention: [CLIENT-COMMANDS.md](../CLIENT-COMMANDS.md).
 
