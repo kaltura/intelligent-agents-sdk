@@ -290,12 +290,16 @@ test('only a silent reply keeps its calls: one that played out does not', () => 
   assert.equal(b.keepCalls, false);
 });
 
-test('quietFor: since the last frame of the previous reply, and since the start or a reconnect when there is none', () => {
+test('quietFor: since the last frame of the last reply, or since the start when there was none; a reconnect does not start it over', () => {
   const r = rig();
   r.advance(4000);
   assert.equal(r.b.quietFor(), 4000, 'no reply yet: since the start');
+  r.b.reset(); r.advance(1000);
+  assert.equal(r.b.quietFor(), 5000, 'a reconnect before any reply');
   start(r, 'a1'); r.advance(700); r.b.activity('a1'); r.advance(1500);
   assert.equal(r.b.quietFor(), 1500);
   r.advance(60000); r.b.reset(); r.advance(2500);
-  assert.equal(r.b.quietFor(), 2500, 'after a reconnect: since the reconnect');
+  assert.equal(r.b.quietFor(), 64000, 'after a reconnect: still since that reply');
+  r.b.reset();
+  assert.equal(r.b.quietFor(), 64000, 'and after a second one');
 });

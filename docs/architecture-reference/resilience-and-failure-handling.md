@@ -192,10 +192,10 @@ An agent can retry the same client command again and again instead of narrating.
 
 | Starts the count over | How the SDK knows |
 |---|---|
-| The user speaks | A new request that is not the reply to text your app just sent. The server's own lines (opening, check-in, goodbye) do not count |
+| The user speaks | A new request whose reply does not answer text your app sent in the last 30 s. The server's own lines (opening, check-in, goodbye) do not count |
 | The user taps or clicks | `endTapToTalk()`, `notifyHtmlElementClick()` |
-| The user types or presses a button | Text sent within a few seconds of a key press or a click (`navigator.userActivation`). Where the browser does not report it, the text counts as your app's |
-| Your app sends text after a pause | 30 s or more after the last reply went quiet, or after the connection was restored |
+| The user types or presses a button | Text sent within a few seconds of a key press or a click (`navigator.userActivation`). Where nothing reports it (an older browser, Node.js), the text counts as your app's |
+| Your app sends text after a pause | 30 s or more after the last reply went quiet |
 
 A stopped call runs no handler. It is counted per call, so two calls that take turns are stopped too. If the tool waits for a reply (`waitForResponse`), answer it from `toolCallStopped` with `respondToTool(call.toolMetadata.id, ...)`. Without an answer the agent waits for the tool's `timeout`. An app that repeats one call on purpose, such as a timed slide show, can raise `toolRepeatLimit` or set it to `0`.
 

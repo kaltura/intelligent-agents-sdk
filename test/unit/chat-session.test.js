@@ -739,6 +739,7 @@ test('repeat guard: the gesture is read when sendText() is called, not when the 
 test('repeat guard: toolRepeatLimit sets it and 0 turns it off', async () => {
   assert.equal((await chatLoop({ rounds: 20, cfg: { toolRepeatLimit: 5 } })).ran, 5);
   assert.equal((await chatLoop({ rounds: 50, cfg: { toolRepeatLimit: 0 } })).ran, 50);
+  for (const off of [-1, NaN]) assert.equal((await chatLoop({ rounds: 50, cfg: { toolRepeatLimit: off } })).ran, 50, `${off} turns it off`);
 });
 
 test('repeat guard: a stopped call that waits for a reply can still be answered', async () => {

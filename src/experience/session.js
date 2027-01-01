@@ -655,8 +655,8 @@ export class KalturaAvatarSession extends Emitter {
     // Says whether an `agent_start_speech` begins a new request or continues the one before. The `isNewTurn` the
     // server sends cannot (a repeated command arrives as `false`), so the per-turn resets below follow this instead.
     this._turnBoundary = new TurnBoundary({ quietMs: cfg.turnQuietMs });
-    // Stops an identical tool call that keeps running with no user in the loop (see repeat-guard.js). 0 turns it off.
-    this._toolRepeatLimit = cfg.toolRepeatLimit ?? 30;
+    // Stops an identical tool call that keeps running with no user in the loop (see repeat-guard.js). 0, a negative number or NaN turns it off.
+    this._toolRepeatLimit = Math.max(0, cfg.toolRepeatLimit ?? 30) || 0;
     this._repeatGuard = new RepeatGuard();
   }
 
@@ -1666,7 +1666,7 @@ export class KalturaAvatarSession extends Emitter {
     if (tap) { this._socket.emit('tapToTalkEnd', {}); this._awaitTapReply(); }
     this._armBrainWatchdog();      // expect a brain response; warn if it stalls
     this._armResponsePending();    // positive "awaiting the brain" signal so the app can mask the gap
-    this._repeatGuard.textSent(byUser, this._turnBoundary.quietFor());
+    this._repeatGuard.textSent(byUser, this._turnBoundary.quietFor(), finalText);
     this._turnMonitor.sent(); this._turnBoundary.sent();
     this._lastTurnText = rawText;  // for a possible spiral-recovery resend — see `recoverFromSpiral`
   }
@@ -3425,7 +3425,7 @@ export class KalturaAvatarSession extends Emitter {
       this._armBrainWatchdog();
       this._pendingFusedBlobs = []; this._turnDispatchedToolNames.clear();
       const isNewTurn = this._turnBoundary.start({ speechId: p?.speechId, isNewTurn: p?.isNewTurn });
-      if (!isServerLine(p?.speechId)) this._repeatGuard.replyStarted(isNewTurn);   // a line the server starts on its own answers nobody
+      this._repeatGuard.replyStarted(isNewTurn, p?.speechId);
       if (isNewTurn) {
         if (!this._turnBoundary.keepCalls) this._firedToolCalls.clear();
         this._firedOAuthRequired.clear();

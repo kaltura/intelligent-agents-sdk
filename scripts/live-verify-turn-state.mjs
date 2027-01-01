@@ -28,6 +28,8 @@
  * | I  | a tool handler that answers every call with `speak()` | the loop ends: the call runs up to the limit, the next one is stopped with `toolCallStopped` |
  * | J  | the same typed command, first from real clicks, then from the app alone | text sent from a click is never stopped, app text is stopped at the limit |
  * | M  | chat transport: a tool handler that answers every call with `sendText()` | the loop ends at the limit |
+ * | N  | a tool handler that answers every call with two texts | the loop ends at the limit |
+ * | O  | a tool handler that answers every call with the same text twice, back to back | the loop ends at the limit, whether the server answers one of the two or both |
  *
  * Needs `say` (macOS) and `ffmpeg` for the spoken scenarios, which run in Chromium only (its fake microphone plays a file). The typed
  * scenarios also run in `--browser firefox|webkit|chrome`.
@@ -292,9 +294,9 @@ function judgeDispatches(id, evs, name, opt = {}) {
 /**
  * A loop in which a tool handler answers every call with text: the call runs `limit` times, the next one is stopped and
  * reported, and nothing runs after that.
- * @param {string} id @param {Ev[]} evs @param {{stopped: boolean, limit: number}} o
+ * @param {string} id @param {Ev[]} evs @param {{stopped: boolean, limit: number, manyStops?: boolean}} o `manyStops`: replies already on their way when the call was stopped may ask for it again.
  */
-function judgeLoop(id, evs, { stopped, limit }) {
+function judgeLoop(id, evs, { stopped, limit, manyStops = false }) {
   const runs = dispatched(evs, NEXT).length;
   const stops = evs.filter((e) => e.type === 'toolCallStopped').map((e) => ({ name: e.detail.call?.name, count: e.detail.count, limit: e.detail.limit }));
   const gestures = evs.filter((e) => e.type === 'app:send').map((e) => e.detail.gesture);
@@ -302,7 +304,8 @@ function judgeLoop(id, evs, { stopped, limit }) {
   if (gestures.some((g) => g !== false)) { report.note(`${id}: INCONCLUSIVE, the browser reported a user gesture for a send the handler made`); return; }
   if (!stopped && runs < limit) { report.note(`${id}: INCONCLUSIVE, the agent stopped calling the tool on its own`); return; }
   report.check(`${id}: the call ran ${limit} times and no more (${runs})`, runs === limit, { runs });
-  report.check(`${id}: toolCallStopped fired once, for call ${limit + 1}, and names it`, stops.length === 1 && stops[0].name === NEXT && stops[0].count === limit + 1 && stops[0].limit === limit, { stops });
+  const first = stops[0];
+  report.check(`${id}: toolCallStopped fired ${manyStops ? 'first' : 'once,'} for call ${limit + 1}, and names it`, (manyStops ? stops.length >= 1 : stops.length === 1) && first.name === NEXT && first.count === limit + 1 && first.limit === limit, { stops });
 }
 
 /**
@@ -368,7 +371,7 @@ function doubleSend(gapMs) {
 }
 
 const SCENARIOS = {
-  // I, J and M test the repeat guard. It treats text sent from a user gesture as the user's, and Playwright's evaluate()
+  // I, J, N, O and M test the repeat guard. It treats text sent from a user gesture as the user's, and Playwright's evaluate()
   // counts as a gesture in the page. So the app-only part of each scenario sends from in-page timers, starts after the
   // gesture has lapsed (9 s is past every browser's few seconds), and is not polled from here while it runs.
   I: {
@@ -411,6 +414,35 @@ const SCENARIOS = {
         // Limit 3. Each clicked send starts the count over, so the last leaves it at 1. Then two app sends run and the third is stopped.
         report.check(`J: all five clicked sends ran, then two of the three app sends (${runs} runs)`, runs === 7, { runs });
         report.check('J: the third app send was stopped as the 4th run', JSON.stringify(stops) === '[4]', { stops });
+      };
+    },
+  },
+  N: {
+    name: 'a tool handler that answers every call with two texts',
+    harness: { repeatLimit: 3 },
+    async run(/** @type {import('playwright').Page} */ page) {
+      // Each text gets its own reply. Only the second asks for the call again.
+      await ev(page, 'testOnToolSpeak', { name: NEXT, texts: ['Thank you.', 'Next slide.'], delayMs: 9000, gapMs: 4000 });
+      await connectAndWaitOpening(page, 'N');
+      await ev(page, 'testSpeak', 'Next slide.');
+      const stopped = await ev(page, 'testWaitForEvent', { type: 'toolCallStopped', timeoutMs: 240000 });
+      await sleep(14000);   // nothing may follow
+      return async (/** @type {Ev[]} */ evs) => judgeLoop('N', evs, { stopped, limit: 3 });
+    },
+  },
+  O: {
+    name: 'a tool handler that answers every call with the same text twice, back to back',
+    harness: { repeatLimit: 3 },
+    async run(/** @type {import('playwright').Page} */ page) {
+      await ev(page, 'testOnToolSpeak', { name: NEXT, texts: ['Next slide.', 'Next slide.'], delayMs: 9000 });
+      await connectAndWaitOpening(page, 'O');
+      await ev(page, 'testSpeak', 'Next slide.');
+      const stopped = await ev(page, 'testWaitForEvent', { type: 'toolCallStopped', timeoutMs: 240000 });
+      await sleep(14000);   // nothing may run after it
+      return async (/** @type {Ev[]} */ evs) => {
+        const sv = serverView(evs);
+        report.note('O: what the server started', { sends: evs.filter((e) => e.type === 'app:send').length, replies: sv.starts.length, repliesThatCalledIt: repliesCalling(sv, NEXT).length });
+        judgeLoop('O', evs, { stopped, limit: 3, manyStops: true });
       };
     },
   },

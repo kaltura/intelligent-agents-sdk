@@ -30,7 +30,7 @@
  * a spoken request arriving in parts), or it was cut off by the user speaking on.
  */
 
-import { userWords } from './speech-id.js';
+import { userWords, plainWords } from './speech-id.js';
 
 /**
  * Default quiet window, in ms: how long a reply may stay silent before the next one is a new request. The parts of one
@@ -60,9 +60,8 @@ export const TURN_QUIET_MS = 20000;
  * @param {string|null} prevId @param {string|null} nextId
  */
 function addsWords(prevId, nextId) {
-  const plain = (/** @type {string|null} */ id) => (userWords(id) ?? '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
-  const before = plain(prevId);
-  const after = plain(nextId);
+  const before = plainWords(userWords(prevId));
+  const after = plainWords(userWords(nextId));
   if (!before || !after.startsWith(before)) return false;
   return !before.endsWith(after.slice(before.length));
 }
@@ -75,12 +74,12 @@ export class TurnBoundary {
     this._quietMs = typeof o.quietMs === 'number' && o.quietMs >= 1000 ? o.quietMs : TURN_QUIET_MS;
     /** @type {PreviousReply|null} */ this._prev = null;
     /** @type {number|null} */ this._sentAt = null;
-    /** When the session started, or last reconnected. */ this._since = this._now();
+    /** Since when the conversation is quiet, while there is no previous reply. */ this._since = this._now();
     /** After `start()` returned `true`: keep the calls already made, so an identical call does not run again. */
     this.keepCalls = false;
   }
 
-  /** How long, in ms, the conversation has been quiet: since the last frame of the previous reply, or since the start or the last reconnect when there is none. */
+  /** How long, in ms, the conversation has been quiet: since the last frame of the last reply, or since the start when there was none. A reconnect does not start it over. */
   quietFor() { return this._now() - (this._prev?.activityAt ?? this._since); }
 
   /** The SDK sent something the agent answers: typed text, the end of a tap-to-talk capture, a click on a rendered element. */
@@ -168,10 +167,10 @@ export class TurnBoundary {
     prev.activityAt = this._now();
   }
 
-  /** The connection ended or restarted. Nothing of the old conversation counts. */
+  /** The connection ended or restarted. Nothing of the old conversation counts, except how long it has been quiet. */
   reset() {
+    this._since = this._prev?.activityAt ?? this._since;
     this._prev = null;
     this._sentAt = null;
-    this._since = this._now();
   }
 }

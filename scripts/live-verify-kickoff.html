@@ -435,15 +435,14 @@
     // (no evaluate) while the app-only part runs. Each send records whether the browser reported a gesture.
     const gestureNow = () => (navigator.userActivation ? navigator.userActivation.isActive : null);
     const sendText = (text) => (mode === 'chat' ? session.sendText(text) : session.speak(text)).catch(() => {});
-    // A handler that answers every call with text, `delayMs` later.
-    window.testOnToolSpeak = ({ name, text, delayMs }) => {
-      session.onToolCall(name, (args) => { rec('tool:dispatch', { name, args }); setTimeout(() => { rec('app:send', { text, gesture: gestureNow() }); sendText(text); }, delayMs); });
+    const sendLater = (texts, firstDelayMs, gapMs) => texts.forEach((text, i) => setTimeout(() => { rec('app:send', { text, gesture: gestureNow() }); sendText(text); }, firstDelayMs + i * gapMs));
+    // A handler that answers every call with text, `delayMs` later. With `texts`, it sends each one, `gapMs` apart.
+    window.testOnToolSpeak = ({ name, text, texts, delayMs, gapMs = 0 }) => {
+      session.onToolCall(name, (args) => { rec('tool:dispatch', { name, args }); sendLater(texts ?? [text], delayMs, gapMs); });
       rec('tool:registered', { name });
     };
     // Send each text on a timer: the first after `firstDelayMs`, the rest `gapMs` apart. Returns at once.
-    window.testSendSeries = ({ texts, firstDelayMs, gapMs }) => {
-      texts.forEach((text, i) => setTimeout(() => { rec('app:send', { text, gesture: gestureNow() }); sendText(text); }, firstDelayMs + i * gapMs));
-    };
+    window.testSendSeries = ({ texts, firstDelayMs, gapMs }) => sendLater(texts, firstDelayMs, gapMs);
     // Resolve once an event of this type was recorded (true), or after `timeoutMs` (false). One evaluate, polled in the page.
     window.testWaitForEvent = ({ type, timeoutMs }) => new Promise((resolve) => {
       const t0 = Date.now();

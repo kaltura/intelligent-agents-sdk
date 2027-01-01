@@ -170,8 +170,8 @@ export class KalturaChatSession extends Emitter {
     this._toolSpiralLimit = cfg.toolSpiralLimit ?? 10;
     this._turnToolSegCount = 0;
     this._toolSpiralSignaled = false;
-    // Stops an identical tool call that keeps running with no user in the loop (see repeat-guard.js). 0 turns it off.
-    this._toolRepeatLimit = cfg.toolRepeatLimit ?? 30;
+    // Stops an identical tool call that keeps running with no user in the loop (see repeat-guard.js). 0, a negative number or NaN turns it off.
+    this._toolRepeatLimit = Math.max(0, cfg.toolRepeatLimit ?? 30) || 0;
     this._repeatGuard = new RepeatGuard();
     /** @type {number|null} */ this._turnEndedAt = null;
     // Signal genie the moment the conversation truly ends — the exact peer of
