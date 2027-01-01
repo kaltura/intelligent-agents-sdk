@@ -22,6 +22,7 @@ const RECORDED = Object.freeze({
   turnTimings: ['turnId', 'origin', 'firstSegmentMs', 'firstSpeechChunkMs', 'startedTalkingMs', 'finishedMs', 'toolCalls'],
   interrupted: [],
   toolSpiralDetected: ['count', 'limit'],
+  toolCallStopped: ['count', 'limit'],
   toolSpiralRecovering: ['count', 'limit'],
   brainStalled: ['afterMs', 'count'],
   idleWarning: ['inMs'],

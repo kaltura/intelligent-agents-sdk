@@ -117,7 +117,6 @@ new Management({ partnerId, adminSecret, onAuditEvent: (e) => siem.write(e) });
 | `tool.invoke` | A client-side tool call is invoked (from user text or an agent action) |
 | `tool.ack` | The app ACKs a client-side tool call via `respondToTool()` |
 | `tool.spiral_detected` | The soft tool-call-spiral threshold trips for the current turn |
-| `tool.repeat_stopped` | An identical tool call reaches the repeat limit for text the app sent, and is not run |
 | `tool.spiral_hard_recovery` | The hard tool-call-spiral limit trips and the session force-reconnects |
 | `agent.action.allow` | `onAgentAction` allows an agent-initiated action |
 | `agent.action.deny` | `onAgentAction` denies an agent-initiated action |

@@ -185,12 +185,21 @@ An agent can retry the same client command again and again instead of narrating.
 |---|---|---|---|
 | Soft | `toolSpiralLimit` (default 10) tool segments in one turn | `toolSpiralDetected {count, limit}` | Signal only. The SDK does not interrupt the turn. |
 | Hard | `hardToolSpiralLimit` (default `toolSpiralLimit * 3`) tool segments since the last spoken or GenUI output | `toolSpiralRecovering {count, limit, lastTurnText}` | Cold reconnect. `threadId` is replayed, so the conversation memory continues. |
-| Repeat | The same call, after `hardToolSpiralLimit` runs for text your app sent | `toolSpiralDetected {count, limit}`, once | The call is not run again. `KalturaAvatarSession` only. |
+| Repeat | The same call comes again after `toolRepeatLimit` (default 30) runs with no user input in between | `toolCallStopped {call, count, limit}`, for every call stopped | The call is not run. Both session classes. |
 | Resend | The cold reconnect succeeds and `recoverFromSpiral` is `true` (default) | `spiralRecovered {text}` | The SDK resends the abandoned turn once, with a short nudge prefix. |
 
-**Repeat.** Text sent with `speak()` starts a new request, so an identical call can run again. A tool handler that calls `speak()` after the reply ends could loop this way. The count for a call starts over on any request that did not come from `speak()` (voice, a tap, a click), and when text is sent 30 s or more after the last reply went quiet. Typed text goes through `speak()`, so it counts. An app that repeats one identical call more often than that can raise `hardToolSpiralLimit`.
+**Repeat.** Text your app sends starts a new request, so an identical call can run again. A tool handler that answers a call with `speak()` or `sendText()` can get the same call back, with no end. The repeat step stops that loop.
 
-Set `recoverFromSpiral:false` to resend the turn yourself from `lastTurnText`. Set any of the three limits to `0` to turn that step off. Options and a code sample: [README § Resilience: agent stalls and tool-call spirals](../../README.md#resilience-agent-stalls-and-tool-call-spirals). Prompt-side prevention: [CLIENT-COMMANDS.md](../CLIENT-COMMANDS.md).
+| Starts the count over | How the SDK knows |
+|---|---|
+| The user speaks | A new request that is not the reply to text your app just sent. The server's own lines (opening, check-in, goodbye) do not count |
+| The user taps or clicks | `endTapToTalk()`, `notifyHtmlElementClick()` |
+| The user types or presses a button | Text sent within a few seconds of a key press or a click (`navigator.userActivation`). Where the browser does not report it, the text counts as your app's |
+| Your app sends text after a pause | 30 s or more after the last reply went quiet, or after the connection was restored |
+
+A stopped call runs no handler. It is counted per call, so two calls that take turns are stopped too. If the tool waits for a reply (`waitForResponse`), answer it from `toolCallStopped` with `respondToTool(call.toolMetadata.id, ...)`. Without an answer the agent waits for the tool's `timeout`. An app that repeats one call on purpose, such as a timed slide show, can raise `toolRepeatLimit` or set it to `0`.
+
+Set `recoverFromSpiral:false` to resend the turn yourself from `lastTurnText`. Set any of the limits to `0` to turn that step off. Options and a code sample: [README § Resilience: agent stalls and tool-call spirals](../../README.md#resilience-agent-stalls-and-tool-call-spirals). Prompt-side prevention: [CLIENT-COMMANDS.md](../CLIENT-COMMANDS.md).
 
 ### Turn warnings
 

@@ -65,6 +65,7 @@
     const reconnectWindowMs = q.get('reconnectWindowMs') ? Number(q.get('reconnectWindowMs')) : undefined;
     const timeouts = q.get('timeouts') ? JSON.parse(q.get('timeouts')) : undefined;
     const requestVars = q.get('requestVars') ? JSON.parse(q.get('requestVars')) : undefined;
+    const repeatLimit = q.get('repeatLimit') ? { toolRepeatLimit: Number(q.get('repeatLimit')) } : {};
     const ua = navigator.userAgent;
     const engine = /Firefox\//.test(ua) ? 'firefox' : (/AppleWebKit/.test(ua) && !/Chrome\//.test(ua)) ? 'webkit' : 'chromium';
 
@@ -347,8 +348,9 @@
       ...(reconnectWindowMs ? { reconnectWindowMs } : {}),
       ...(timeouts ? { timeouts } : {}),
       logger: (level, msg, data) => rec('log', { level, msg, data }),
+      ...repeatLimit,
     };
-    const chatCfg = { ...(init.genieUrl ? { genieUrl: init.genieUrl } : {}) };
+    const chatCfg = { ...(init.genieUrl ? { genieUrl: init.genieUrl } : {}), ...repeatLimit };
 
     let session;
     const rv = requestVars ? { requestVars } : {};
@@ -372,7 +374,7 @@
       'turnStart', 'turnEnd', 'turnTimings', 'responsePending', 'responseSettled', 'userStartedTalking',
       'reconnecting', 'reconnected', 'connectivityChanged', 'resumed', 'resumeReady', 'mediaRecovering', 'mediaRecovered',
       'modeChanged', 'transportChanged', 'connectionQuality', 'idleWarning', 'timeWarning', 'timeExpired',
-      'toolCall', 'toolCallResult', 'toolSpiralDetected', 'toolSpiralRecovering',
+      'toolCall', 'toolCallResult', 'toolCallStopped', 'toolSpiralDetected', 'toolSpiralRecovering',
     ];
     const handler = (ev) => (d) => {
       rec(ev, d);
@@ -417,7 +419,7 @@
     };
     window.testTimings = () => avatarTransport().timings ?? null;
     window.testSpeak = async (text) => {
-      rec('speak:call', { text });
+      rec('speak:call', { text, gesture: gestureNow() });
       const p = session.speak(text);
       const settled = await Promise.race([p.then((v) => ({ sent: v })), new Promise((r) => setTimeout(() => r({ pending: true }), 0))]);
       rec('speak:immediate', settled);
@@ -428,7 +430,28 @@
     window.testSendText = async (text) => { rec('sendText:call', { text }); const r = await session.sendText(text); rec('sendText:resolved', { text }); return r; };
     // ---- turn-state hooks: client tools, Presenter, SiteNavigator -------------------------------------
     window.testOnTool = (name) => { session.onToolCall(name, (args) => rec('tool:dispatch', { name, args })); rec('tool:registered', { name }); };
-    window.testOnToolSpeak = ({ name, text, delayMs }) => { session.onToolCall(name, (args) => { rec('tool:dispatch', { name, args }); setTimeout(() => session.speak(text).catch(() => {}), delayMs); }); rec('tool:registered', { name }); };
+    // Playwright's evaluate() counts as a user gesture in the page, and the repeat guard treats text sent from a gesture
+    // as the user's. The three hooks below send and wait from in-page timers, so a test can stay out of the page
+    // (no evaluate) while the app-only part runs. Each send records whether the browser reported a gesture.
+    const gestureNow = () => (navigator.userActivation ? navigator.userActivation.isActive : null);
+    const sendText = (text) => (mode === 'chat' ? session.sendText(text) : session.speak(text)).catch(() => {});
+    // A handler that answers every call with text, `delayMs` later.
+    window.testOnToolSpeak = ({ name, text, delayMs }) => {
+      session.onToolCall(name, (args) => { rec('tool:dispatch', { name, args }); setTimeout(() => { rec('app:send', { text, gesture: gestureNow() }); sendText(text); }, delayMs); });
+      rec('tool:registered', { name });
+    };
+    // Send each text on a timer: the first after `firstDelayMs`, the rest `gapMs` apart. Returns at once.
+    window.testSendSeries = ({ texts, firstDelayMs, gapMs }) => {
+      texts.forEach((text, i) => setTimeout(() => { rec('app:send', { text, gesture: gestureNow() }); sendText(text); }, firstDelayMs + i * gapMs));
+    };
+    // Resolve once an event of this type was recorded (true), or after `timeoutMs` (false). One evaluate, polled in the page.
+    window.testWaitForEvent = ({ type, timeoutMs }) => new Promise((resolve) => {
+      const t0 = Date.now();
+      const timer = setInterval(() => {
+        const seen = window.__events.some((e) => e.type === type);
+        if (seen || Date.now() - t0 > timeoutMs) { clearInterval(timer); resolve(seen); }
+      }, 250);
+    });
     window.testPresenter = async (cfg) => {
       const { Presenter } = await import('/src/experience/presenter.js');
       const slides = Array.from({ length: cfg.slides || 9 }, (_, i) => ({ title: `Slide ${i + 1}`, talking_points: [] }));
@@ -439,6 +462,7 @@
     window.testTurnState = () => ({
       firedToolCalls: session._firedToolCalls?.size ?? null,
       firedOAuth: session._firedOAuthRequired?.size ?? null,
+      repeatCalls: session._repeatGuard?._runs?.size ?? null,
       retired: session._turnMonitor?._retired?.size ?? null,
       replyIds: session._turnMonitor?._turn?.speechIds?.size ?? null,
       boundaryFields: session._turnBoundary ? Object.keys(session._turnBoundary).length : null,

@@ -92,6 +92,9 @@ test('connect builds the starting transport with the merged shared cfg and forwa
   session.on('transcript', (p) => got.push(p));
   t.emit('transcript', { text: 'hi', type: 'final' });
   assert.deepEqual(got, [{ text: 'hi', type: 'final' }]);
+  session.on('toolCallStopped', (p) => got.push(p));
+  t.emit('toolCallStopped', { call: { name: 'next_slide' }, count: 31, limit: 30 });
+  assert.deepEqual(got[1], { call: { name: 'next_slide' }, count: 31, limit: 30 });
 });
 
 test('forwards the reply-rendering avatar events; disclosure and micStarted stay on the transport', async () => {

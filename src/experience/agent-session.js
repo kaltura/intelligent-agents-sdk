@@ -21,7 +21,7 @@
  *     attaches.
  *   - forwarding of the events an app needs to render the conversation:
  *       - on both transports: `transcript`, `turnStart`, `turnEnd`, `toolCall`,
- *         `toolCallResult`, `toolCallInvalid`, `oauthRequired`,
+ *         `toolCallResult`, `toolCallInvalid`, `toolCallStopped`, `oauthRequired`,
  *         `oauthRequiredResult`, `error`, `warning`,
  *         `responsePending`, `responseSettled`, `agentActionDenied`, `ended`;
  *       - avatar mode only: `turnFailed`, `speechChunk`, `avatarStartTalking`,
@@ -58,7 +58,7 @@ import { sanitizeJson } from '../core/safety.js';
  */
 const FORWARDED_EVENTS = [
   'transcript', 'turnStart', 'turnEnd', 'turnFailed',
-  'toolCall', 'toolCallResult', 'toolCallInvalid',
+  'toolCall', 'toolCallResult', 'toolCallInvalid', 'toolCallStopped',
   'oauthRequired', 'oauthRequiredResult',
   'error', 'warning', 'responsePending', 'responseSettled',
   'agentActionDenied',

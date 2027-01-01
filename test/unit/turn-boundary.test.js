@@ -289,3 +289,13 @@ test('only a silent reply keeps its calls: one that played out does not', () => 
   b.start({ speechId: 'a2-transcript-Add apples. And add pears.' });
   assert.equal(b.keepCalls, false);
 });
+
+test('quietFor: since the last frame of the previous reply, and since the start or a reconnect when there is none', () => {
+  const r = rig();
+  r.advance(4000);
+  assert.equal(r.b.quietFor(), 4000, 'no reply yet: since the start');
+  start(r, 'a1'); r.advance(700); r.b.activity('a1'); r.advance(1500);
+  assert.equal(r.b.quietFor(), 1500);
+  r.advance(60000); r.b.reset(); r.advance(2500);
+  assert.equal(r.b.quietFor(), 2500, 'after a reconnect: since the reconnect');
+});

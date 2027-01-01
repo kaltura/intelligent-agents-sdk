@@ -13,6 +13,7 @@ import { Presenter } from '../../src/experience/presenter.js';
 import { SiteNavigator } from '../../src/experience/site-nav.js';
 import { TURN_QUIET_MS } from '../../src/experience/turn-boundary.js';
 import { REPEAT_PAUSE_MS } from '../../src/experience/repeat-guard.js';
+import { withUserGesture } from '../fakes/gesture.js';
 import { SILENT_OPENING, SILENT_OPENING_LABEL } from '../../src/core/opening.js';
 import { scriptHappyPath } from '../fakes/socket.js';
 import { newAvatarSession } from '../fakes/avatar-session.js';
@@ -364,59 +365,161 @@ test('session: speech_not_started names its cause: text segments only, or avatar
 
 // ─────────────────────────── repeat guard ───────────────────────────
 
-/** `rounds` replies that each call the same tool. `between` runs after each one, before the next starts. */
-async function repeat({ rounds, between, cfg = {}, texts = () => 'next_slide {}' }) {
+/** `rounds` replies that each call the same tool and then talk. `between` runs after each one, before the next starts. */
+async function repeat({ rounds, between, cfg = {}, texts = () => 'next_slide {}', meta }) {
   const { session, socket, advance, done } = await live(cfg);
   opening(socket);
-  const ran = []; const spirals = [];
-  session.on('toolSpiralDetected', (p) => spirals.push([p.count, p.limit]));
+  const ran = []; const stopped = []; const spirals = [];
+  session.on('toolCallStopped', (p) => stopped.push(p));
+  session.on('toolSpiralDetected', (p) => spirals.push(p)); session.on('toolSpiralRecovering', (p) => spirals.push(p));
   session.onToolCall('next_slide', (a) => ran.push(a));
   for (let i = 0; i < rounds; i++) {
     const speechId = id(`r${i}`);
-    begin(socket, speechId); advance(600); call(socket, speechId, texts(i));
-    socket.server('agent_raw_text', { speechId, delta: JSON.stringify({ type: 'avatar', content: 'Done.' }) });   // it talks, so the spiral reconnect stays quiet
+    begin(socket, speechId); advance(600);
+    socket.server('agent_raw_text', { speechId, delta: JSON.stringify({ type: 'tool', content: texts(i), ...(meta ? { tool_metadata: meta(i) } : {}) }) });
+    socket.server('agent_raw_text', { speechId, delta: JSON.stringify({ type: 'avatar', content: 'Done.' }) });
     advance(800); finish(socket, speechId); socket.server('stvStartedTalking', {}); advance(2500); socket.server('stvFinishedTalking', { agentContent: 'Done.' }); advance(3000);
     await between({ session, socket, advance, i });
   }
+  const guard = session._repeatGuard;
   await done();
-  return { ran: ran.length, spirals };
+  return { session, ran: ran.length, stopped, spirals, guard };
 }
-/** The app sends text, and the server reports it the way it reports speech. */
-const typed = async ({ session, socket }) => { await session.speak('Done.'); socket.server('userStartedTalking', {}); socket.server('agentTurnToTalk', { userTranscription: 'Done.' }); };
+/** The app sends text on its own, and the server reports it the way it reports speech. */
+const appText = async ({ session, socket }) => { await session.speak('Done.'); socket.server('userStartedTalking', {}); socket.server('agentTurnToTalk', { userTranscription: 'Done.' }); };
 
-test('repeat guard: an app that answers every call with speak() is stopped at the hard limit', async () => {
-  assert.deepEqual(await repeat({ rounds: 100, between: typed }), { ran: 30, spirals: [[31, 30]] });
+test('repeat guard: an app that answers every call with speak() is stopped after 30 runs, and every later call is reported', async () => {
+  const r = await repeat({ rounds: 40, between: appText });
+  assert.equal(r.ran, 30);
+  assert.deepEqual(r.stopped.map((p) => [p.call.name, p.count, p.limit]), Array.from({ length: 10 }, (_, i) => ['next_slide', 31 + i, 30]));
+  assert.deepEqual(r.spirals, [], 'the spiral guards are separate');
+  assert.equal(r.guard._runs.size, 0, 'disconnect starts the count over');
 });
 
 test('repeat guard: two calls that take turns are each stopped', async () => {
-  const r = await repeat({ rounds: 100, between: typed, texts: (i) => `next_slide {"n": ${i % 2}}` });
-  assert.deepEqual([r.ran, r.spirals.length], [60, 2]);
+  const r = await repeat({ rounds: 100, between: appText, texts: (i) => `next_slide {"n": ${i % 2}}` });
+  assert.deepEqual([r.ran, r.stopped.length], [60, 40]);
 });
 
 test('repeat guard: a command the user repeats by voice is never stopped, with or without a server frame that says they spoke', async () => {
-  assert.deepEqual(await repeat({ rounds: 50, between: async () => {} }), { ran: 50, spirals: [] });
+  assert.equal((await repeat({ rounds: 50, between: async () => {} })).ran, 50);
   const heard = async ({ socket }) => { socket.server('userStartedTalking', {}); socket.server('agentTurnToTalk', { userTranscription: 'Next slide.' }); };
-  assert.deepEqual(await repeat({ rounds: 50, between: heard }), { ran: 50, spirals: [] });
+  assert.equal((await repeat({ rounds: 50, between: heard })).ran, 50);
 });
 
-test('repeat guard: typed commands with a pause between them are never stopped', async () => {
-  const paced = async (o) => { o.advance(REPEAT_PAUSE_MS); await typed(o); };
-  assert.deepEqual(await repeat({ rounds: 50, between: paced }), { ran: 50, spirals: [] });
+test('repeat guard: text the user sends from a key press or a click is never stopped', async () => {
+  const r = await repeat({ rounds: 50, between: (o) => withUserGesture(true, () => appText(o)) });
+  assert.deepEqual([r.ran, r.stopped.length], [50, 0]);
 });
 
-test('repeat guard: a click starts the count over', async () => {
-  const clicks = async (o) => { if (o.i % 20 === 19) o.session.notifyHtmlElementClick({ htmlText: 'Next' }); else await typed(o); };
-  assert.deepEqual(await repeat({ rounds: 60, between: clicks }), { ran: 60, spirals: [] });
+test('repeat guard: text held behind the opening keeps the gesture it was sent from', async () => {
+  const { session, socket, done } = await live();
+  const sent = mock.method(session._repeatGuard, 'textSent');
+  const { held } = await withUserGesture(true, () => ({ held: session.speak('Next slide.') }));   // sent inside the gesture, held past it
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(sent.mock.callCount(), 0, 'held while the opening is spoken');
+  opening(socket);
+  assert.equal(await held, true);
+  assert.deepEqual(sent.mock.calls.map((c) => c.arguments[0]), [true]);
+  await done();
 });
 
-test('repeat guard: a click or tap right after speak(), before the reply starts, still starts the count over', async () => {
-  const clicked = async (o) => { await typed(o); if (o.i % 20 === 19) o.session.notifyHtmlElementClick({ htmlText: 'Next' }); };
-  assert.deepEqual(await repeat({ rounds: 60, between: clicked }), { ran: 60, spirals: [] });
-  const tapped = async (o) => { await typed(o); if (o.i % 20 === 19) { o.session._tapToTalkActive = true; o.session.endTapToTalk(); } };
-  assert.deepEqual(await repeat({ rounds: 60, between: tapped }), { ran: 60, spirals: [] });
+test('repeat guard: app text sent after a pause is never stopped', async () => {
+  const paced = async (o) => { o.advance(REPEAT_PAUSE_MS); await appText(o); };
+  assert.equal((await repeat({ rounds: 50, between: paced })).ran, 50);
 });
 
-test('repeat guard: hardToolSpiralLimit sets it and 0 turns it off', async () => {
-  assert.equal((await repeat({ rounds: 20, between: typed, cfg: { hardToolSpiralLimit: 5 } })).ran, 5);
-  assert.equal((await repeat({ rounds: 50, between: typed, cfg: { hardToolSpiralLimit: 0 } })).ran, 50);
+test('repeat guard: a click or a tap right after speak(), before its reply starts, starts the count over', async () => {
+  const click = (o) => o.session.notifyHtmlElementClick({ htmlText: 'Next' });
+  const tap = (o) => { o.session._tapToTalkActive = true; o.session.endTapToTalk(); };
+  for (const act of [click, tap]) {
+    const r = await repeat({ rounds: 60, between: async (o) => { await appText(o); if (o.i % 20 === 19) act(o); } });
+    assert.deepEqual([r.ran, r.stopped.length], [60, 0]);
+  }
+});
+
+test('repeat guard: a handler that answers at once, while the reply is in flight, does not turn the user\'s voice into app text', async () => {
+  const { session, socket, advance, done } = await live({ toolRepeatLimit: 3 });
+  opening(socket);
+  const ran = []; const stopped = [];
+  session.on('toolCallStopped', (p) => stopped.push(p.count));
+  session.onToolCall('next_slide', () => { ran.push(1); session.speak('Showing it.'); });
+  for (let i = 0; i < 8; i++) {
+    begin(socket, id(`v${i}`)); advance(600); call(socket, id(`v${i}`));        // the user spoke, the handler answers at once
+    await new Promise((r) => setTimeout(r, 0));
+    const next = id(`w${i}`, 'Showing it.');
+    advance(150); begin(socket, next);                                            // the reply to the app text replaces the one in flight
+    advance(500); call(socket, next);                                             // the same call again: a duplicate inside one request
+    advance(500); finish(socket, next); socket.server('stvStartedTalking', {}); advance(2500); socket.server('stvFinishedTalking', { agentContent: 'Here.' }); advance(3000);
+  }
+  assert.deepEqual([ran.length, stopped], [8, []]);
+  await done();
+});
+
+test('repeat guard: app text the server never answered does not claim the user\'s next voice request', async () => {
+  const { session, socket, advance, done } = await live({ toolRepeatLimit: 3 });
+  opening(socket);
+  const ran = []; const stopped = [];
+  session.on('toolCallStopped', (p) => stopped.push(p.count));
+  session.onToolCall('next_slide', () => ran.push(1));
+  for (let i = 0; i < 3; i++) { played(socket, advance, id(`r${i}`)); await appText({ session, socket }); }   // at the limit, and the last text gets no reply
+  advance(25000);
+  played(socket, advance, id('voice'));
+  assert.deepEqual([ran.length, stopped], [4, []]);
+  await done();
+});
+
+test('repeat guard: a line the server starts on its own is not the user speaking', async () => {
+  const checkIn = async (o) => {
+    o.socket.server('agent_start_speech', { turnId: 'T', speechId: `c${o.i}-wake-up`, isNewTurn: true });
+    o.socket.server('stvStartedTalking', {}); o.advance(1500); o.socket.server('stvFinishedTalking', { agentContent: 'Still there?' }); o.advance(500);
+    await appText(o);
+  };
+  const r = await repeat({ rounds: 8, between: checkIn, cfg: { toolRepeatLimit: 3 } });
+  assert.deepEqual([r.ran, r.stopped.map((p) => p.count)], [3, [4, 5, 6, 7, 8]]);
+});
+
+test('repeat guard: text typed in tap-to-talk mode is not a tap', async () => {
+  const { session, socket, done } = await live({}, { clientConfig: { isTapToTalk: true, interruptionsEnabled: true } });
+  opening(socket);
+  const over = mock.method(session._repeatGuard, 'startOver');
+  const sent = mock.method(session._repeatGuard, 'textSent');
+  await session.speak('Next slide.');
+  assert.deepEqual([over.mock.callCount(), sent.mock.calls.map((c) => c.arguments[0])], [0, [false]]);
+  await done();
+});
+
+test('repeat guard: toolRepeatLimit sets it and 0 turns it off, whatever hardToolSpiralLimit is', async () => {
+  assert.equal((await repeat({ rounds: 20, between: appText, cfg: { toolRepeatLimit: 5 } })).ran, 5);
+  assert.equal((await repeat({ rounds: 50, between: appText, cfg: { toolRepeatLimit: 0 } })).ran, 50);
+  assert.equal((await repeat({ rounds: 50, between: appText, cfg: { hardToolSpiralLimit: 0 } })).ran, 30);
+});
+
+test('repeat guard: a stopped call that waits for a reply can still be answered', async () => {
+  const answers = [];
+  const { session, socket, advance, done } = await live({ toolRepeatLimit: 1 });
+  opening(socket);
+  session.onToolCall('next_slide', () => {});
+  session.on('toolCallStopped', ({ call }) => answers.push(session.respondToTool(call.toolMetadata.id, { status: 'not_run' })));
+  for (const n of ['a1', 'b2']) {
+    begin(socket, id(n)); advance(600);
+    socket.server('agent_raw_text', { speechId: id(n), delta: JSON.stringify({ type: 'tool', content: 'next_slide {}', tool_metadata: { id: `inv-${n}`, wait_for_response: true, type: 'client' } }) });
+    if (n === 'a1') { await session.respondToTool('inv-a1', { status: 'ok' }); played(socket, advance, id('a1x'), { text: 'other {}' }); await appText({ session, socket }); }
+  }
+  assert.deepEqual(await Promise.all(answers), [{ ok: true }]);
+  await done();
+});
+
+test('repeat guard: a call with invalid arguments is not counted', async () => {
+  const { session, socket, advance, done } = await live({ toolRepeatLimit: 2 });
+  opening(socket);
+  const ran = []; const stopped = [];
+  session.onToolCall('goto_slide', (a) => ran.push(a.slide_num), { slide_num: { type: 'int', required: true } });
+  session.on('toolCallStopped', (p) => stopped.push(p.count));
+  for (const [i, text] of ['goto_slide {}', 'goto_slide {}', 'goto_slide {}', 'goto_slide {"slide_num": 2}', 'goto_slide {"slide_num": 2}', 'goto_slide {"slide_num": 2}'].entries()) {
+    played(socket, advance, id(`v${i}`), { text });
+    await appText({ session, socket });
+  }
+  assert.deepEqual([ran, stopped], [[2, 2], [3]]);
+  await done();
 });

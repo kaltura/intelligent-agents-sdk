@@ -75,12 +75,13 @@ export class TurnBoundary {
     this._quietMs = typeof o.quietMs === 'number' && o.quietMs >= 1000 ? o.quietMs : TURN_QUIET_MS;
     /** @type {PreviousReply|null} */ this._prev = null;
     /** @type {number|null} */ this._sentAt = null;
+    /** When the session started, or last reconnected. */ this._since = this._now();
     /** After `start()` returned `true`: keep the calls already made, so an identical call does not run again. */
     this.keepCalls = false;
   }
 
-  /** How long, in ms, the previous reply has been quiet. 0 when there is none. */
-  quietFor() { return this._prev ? this._now() - this._prev.activityAt : 0; }
+  /** How long, in ms, the conversation has been quiet: since the last frame of the previous reply, or since the start or the last reconnect when there is none. */
+  quietFor() { return this._now() - (this._prev?.activityAt ?? this._since); }
 
   /** The SDK sent something the agent answers: typed text, the end of a tap-to-talk capture, a click on a rendered element. */
   sent() { this._sentAt = this._now(); }
@@ -171,5 +172,6 @@ export class TurnBoundary {
   reset() {
     this._prev = null;
     this._sentAt = null;
+    this._since = this._now();
   }
 }

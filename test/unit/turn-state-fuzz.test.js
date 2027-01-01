@@ -116,7 +116,7 @@ test('TurnBoundary properties that hold for any input', () => {
       else if (op === 'finished') b.finishedTalking();
       else if (op === 'interrupted') b.interrupted();
       else b.sent();
-      assert.ok(Object.keys(b).length <= 5, 'a fixed number of fields');
+      assert.ok(Object.keys(b).length <= 6, 'a fixed number of fields');
       assert.ok(b._prev === null || Object.keys(b._prev).length === 9, 'one record for the previous reply, nothing accumulates');
     }
   }

@@ -55,7 +55,7 @@ import { inspectKs } from '../management/ks-inspect.js';
 import { assertRequestVars } from '../management/conversations.js';
 import { TurnMonitor } from './turn-monitor.js';
 import { TurnBoundary } from './turn-boundary.js';
-import { RepeatGuard } from './repeat-guard.js';
+import { RepeatGuard, inUserGesture } from './repeat-guard.js';
 import { isOpeningSpeechId, isServerLine, isUninterruptibleSpeechId } from './speech-id.js';
 import { DiagnosticsLog } from './diagnostics.js';
 import { KalturaError, errorFromErrorSegments } from '../core/errors.js';
@@ -234,6 +234,7 @@ export class KalturaAvatarSession extends Emitter {
    * @param {number} [cfg.statsIntervalMs]  Poll `RTCPeerConnection.getStats()` on both channels at this interval and emit `connectionQuality` (RTT/packet-loss/jitter/bitrate) — a portable connectivity beacon reporting the raw `getStats()` numbers only, no scoring/telemetry-backend wiring. Unset (default) disables it; a session that never opts in pays zero `getStats()` cost.
    * @param {(level:string,msg:string,data?:unknown)=>void} [cfg.logger]
    * @param {boolean} [cfg.recoverFromSpiral]  After a `tool_spiral_hard_limit` cold reconnect succeeds, auto-resend the abandoned turn (nudged to answer in words only) so the user's question isn't silently dropped — see `_checkHardToolSpiral`/`_coldReconnect`. Default true; set false to only get `toolSpiralRecovering`'s `lastTurnText` and handle the resend yourself.
+   * @param {number} [cfg.toolRepeatLimit]  How many times an identical tool call may run with no user input in between. The next one is not run and is reported as `toolCallStopped`. It stops a tool handler that answers a call with `speak()` from looping. User input is voice, a tap, a click, or text sent from a key press or a click. Default 30. `0` turns it off.
    * @param {number} [cfg.maxReconnectAttempts]  Passed through as socket.io's own `reconnectionAttempts` (caps its native reconnection engine) AND surfaced as `attempt`/`maxAttempts` on `reconnecting`/`connectivityChanged`. Default 5.
    * @param {number} [cfg.reconnectionDelay]  First wait, in ms, before socket.io retries a dropped socket. Default 250.
    * @param {number} [cfg.reconnectionDelayMax]  Longest wait, in ms, between those retries. Default 2000.
@@ -533,7 +534,7 @@ export class KalturaAvatarSession extends Emitter {
     // fires, well before its own stvStartedTalking lands. speak() holds text while this is
     // true and sends it (all held texts as one turn) the moment the turn ends. See speak().
     this._uninterruptibleTurn = false;
-    /** @type {{text:string, raw:string, resolve:(sent:boolean)=>void}[]} */
+    /** @type {{text:string, raw:string, byUser?:boolean, resolve:(sent:boolean)=>void}[]} */
     this._heldTurns = [];
     // Tap-to-talk mode: a typed or tapped turn whose reply has not talked yet (`id` is its speech id,
     // null until the server starts it). speak() holds text while this is set.
@@ -654,6 +655,8 @@ export class KalturaAvatarSession extends Emitter {
     // Says whether an `agent_start_speech` begins a new request or continues the one before. The `isNewTurn` the
     // server sends cannot (a repeated command arrives as `false`), so the per-turn resets below follow this instead.
     this._turnBoundary = new TurnBoundary({ quietMs: cfg.turnQuietMs });
+    // Stops an identical tool call that keeps running with no user in the loop (see repeat-guard.js). 0 turns it off.
+    this._toolRepeatLimit = cfg.toolRepeatLimit ?? 30;
     this._repeatGuard = new RepeatGuard();
   }
 
@@ -1635,12 +1638,13 @@ export class KalturaAvatarSession extends Emitter {
       });
     }
     this._enforceTurnRate('speak');
+    const byUser = inUserGesture();   // read now: a gesture lapses within seconds, and the text may be held
     const finalText = await this._applyBeforeSend(text, { kind: 'speak', threadId: this._threadId });
     if (!this._socket) return false;   // disconnect() ran while the guardrail was still deciding
     if (this._mustHold()) {
-      return new Promise((resolve) => { this._heldTurns.push({ text: finalText, raw: text, resolve }); });
+      return new Promise((resolve) => { this._heldTurns.push({ text: finalText, raw: text, byUser, resolve }); });
     }
-    this._sendTurn(finalText, text);
+    this._sendTurn(finalText, text, byUser);
     return true;
   }
 
@@ -1648,8 +1652,9 @@ export class KalturaAvatarSession extends Emitter {
    * Put one typed turn on the wire: barge-in marker first, then the text.
    * @param {string} finalText what the server receives (after `onBeforeSend`)
    * @param {string} rawText what the caller passed (kept for a spiral-recovery resend)
+   * @param {boolean} [byUser] the text came from a key press or a click, not from the app on its own
    */
-  _sendTurn(finalText, rawText) {
+  _sendTurn(finalText, rawText, byUser = false) {
     this._touchActivity();
     // In tap-to-talk mode the server takes typed text only inside a tap. Sent bare during a reply, the
     // text is lost and the session stops answering typed input.
@@ -1661,7 +1666,7 @@ export class KalturaAvatarSession extends Emitter {
     if (tap) { this._socket.emit('tapToTalkEnd', {}); this._awaitTapReply(); }
     this._armBrainWatchdog();      // expect a brain response; warn if it stalls
     this._armResponsePending();    // positive "awaiting the brain" signal so the app can mask the gap
-    this._repeatGuard.sent(this._turnBoundary.quietFor());
+    this._repeatGuard.textSent(byUser, this._turnBoundary.quietFor());
     this._turnMonitor.sent(); this._turnBoundary.sent();
     this._lastTurnText = rawText;  // for a possible spiral-recovery resend — see `recoverFromSpiral`
   }
@@ -1686,7 +1691,7 @@ export class KalturaAvatarSession extends Emitter {
     if (!this._heldTurns.length || !this._socket || this._mustHold()) return;
     const held = this._heldTurns;
     this._heldTurns = [];
-    this._sendTurn(held.map((h) => h.text).join('\n'), held.map((h) => h.raw).join('\n'));
+    this._sendTurn(held.map((h) => h.text).join('\n'), held.map((h) => h.raw).join('\n'), held.some((h) => h.byUser));
     for (const h of held) h.resolve(true);
   }
 
@@ -1831,7 +1836,7 @@ export class KalturaAvatarSession extends Emitter {
     this._awaitTapReply();
     this._armBrainWatchdog();
     this._armResponsePending();
-    this._repeatGuard.userActed();
+    this._repeatGuard.startOver();
     this._turnMonitor.sent(); this._turnBoundary.sent();
     this.emit('tapToTalkEnded', {});
   }
@@ -2588,7 +2593,7 @@ export class KalturaAvatarSession extends Emitter {
     this._requireConnected('notifyHtmlElementClick');
     this._touchActivity();
     this._socket.emit('onHtmlElementClick', sanitizeJson(info || {}));
-    this._repeatGuard.userActed();
+    this._repeatGuard.startOver();
     this._turnMonitor.sent(); this._turnBoundary.sent();   // a click the agent answers is a request, like typed text
   }
 
@@ -2749,6 +2754,9 @@ export class KalturaAvatarSession extends Emitter {
    * invoked, no 'toolCall' emitted) and re-emitted as `'toolCallInvalid'` instead. Still
    * counted into the per-turn dedup set first, so a repeated invalid call doesn't re-fire
    * the event every retry.
+   *
+   * A valid call that has already run `toolRepeatLimit` times with no user input in between is not run
+   * either. It is re-emitted as `'toolCallStopped'` (`{call, count, limit}`).
    * @param {import('../core/stream.js').ToolCall} call
    * @returns {boolean}
    */
@@ -2757,7 +2765,6 @@ export class KalturaAvatarSession extends Emitter {
     const key = `${call.name}:${canonicalJson(call.args || {})}`;
     if (this._firedToolCalls.has(key)) return false;   // already handled this turn
     this._firedToolCalls.add(key);
-    if (this._isRepeatLoop(key)) return false;
     this._turnDispatchedToolNames.add(call.name);
     // Fused segment (parseToolCall's `fusedArgs`): the earlier arg objects belong to other
     // tools. Queue them for `_recoverFusedToolResponse` to attribute and dispatch as the
@@ -2782,6 +2789,14 @@ export class KalturaAvatarSession extends Emitter {
         this.emit('toolCallInvalid', { call, errors: check.errors });
         return true;
       }
+    }
+    // Repeat guard (see repeat-guard.js). Like an invalid call, a stopped one runs no handler and can still be answered.
+    const count = this._toolRepeatLimit ? this._repeatGuard.run(key) : 0;
+    if (count > this._toolRepeatLimit) {
+      this._audit('tool.invoke', 'fail', { action: call.name, client: true, reason: 'repeat_limit' });
+      this._log('warn', `tool call "${call.name}" was not run: it already ran ${this._toolRepeatLimit} times with no user input in between (toolRepeatLimit)`);
+      this.emit('toolCallStopped', { call, count, limit: this._toolRepeatLimit });
+      return true;
     }
     this._audit('tool.invoke', 'success', { action: call.name, client: true });
     this.emit('toolCall', call);
@@ -2964,23 +2979,6 @@ export class KalturaAvatarSession extends Emitter {
     this._pendingToolAcks.delete(id);
     this._audit('tool.ack', 'success', { action: pending.name });
     return { ok: true };
-  }
-
-  /**
-   * Whether this call has already run `hardToolSpiralLimit` times for text the SDK sent, with no user in between (see `RepeatGuard`).
-   * Such a call is not run again. `toolSpiralDetected` fires for the first one stopped.
-   * @param {string} key
-   */
-  _isRepeatLoop(key) {
-    const limit = this._hardToolSpiralLimit;
-    if (!limit) return false;
-    const count = this._repeatGuard.count(key);
-    if (count <= limit) return false;
-    if (count === limit + 1) {
-      this._audit('tool.repeat_stopped', 'fail', { count });
-      this.emit('toolSpiralDetected', { count, limit });
-    }
-    return true;
   }
 
   /**
@@ -3427,8 +3425,8 @@ export class KalturaAvatarSession extends Emitter {
       this._armBrainWatchdog();
       this._pendingFusedBlobs = []; this._turnDispatchedToolNames.clear();
       const isNewTurn = this._turnBoundary.start({ speechId: p?.speechId, isNewTurn: p?.isNewTurn });
+      if (!isServerLine(p?.speechId)) this._repeatGuard.replyStarted(isNewTurn);   // a line the server starts on its own answers nobody
       if (isNewTurn) {
-        this._repeatGuard.newRequest();
         if (!this._turnBoundary.keepCalls) this._firedToolCalls.clear();
         this._firedOAuthRequired.clear();
         this._turnToolSegCount = 0; this._toolSpiralSignaled = false;
@@ -4207,7 +4205,7 @@ export class KalturaAvatarSession extends Emitter {
     this._openingLine = '';
     this._lastSpeechLine = '';
     this.speaking = false;
-    this._turnMonitor.reset(); this._turnBoundary.reset();
+    this._turnMonitor.reset(); this._turnBoundary.reset(); this._repeatGuard.startOver();
     this._clearBrainWatchdog();
     this._stopHealthWatchdog();
     this._settleResponsePending();   // never leave the pending signal stuck across teardown

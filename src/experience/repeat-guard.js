@@ -1,46 +1,78 @@
 /**
- * Repeat guard: stops a loop in which the same tool call is run again for request after request with no user in it.
+ * Repeat guard: stops a tool call that runs again and again with no user in the loop.
  *
- * `TurnBoundary` lets an identical call run again for every new request, and text the SDK sends is a new request. So a
- * tool handler that calls `speak()` after its reply ended could be answered with the same call, which runs the handler
- * again, with no end. This class counts, per call, how often it ran across requests that followed text the SDK sent.
+ * An identical call may run once per request, and text the app sends is a request. So an app that answers a call with
+ * text (a tool handler that calls `speak()` or `sendText()`) can get the same call back, which runs the handler again,
+ * with no end. This class counts how often each call has run since the user last did something. The session stops a
+ * call whose count passes its `toolRepeatLimit`.
  *
- * Any other request (voice, a tap, a click) starts the count over, and so does a send made after a pause. It does not
- * rely on the server reporting that the user spoke: after a silent reply the server sends no such frame.
+ * The count starts over when the user does something: speaks, taps, clicks, or sends text from a key press or a click.
+ * It also starts over when the app sends text after a pause, because a loop answers at once.
+ *
+ * It only counts. It holds no timers and never sends anything.
  */
 
-/** A send this long after the last reply went quiet starts the count over: a loop answers at once. */
+/** Text the app sends this long after the last reply went quiet is not part of a loop. */
 export const REPEAT_PAUSE_MS = 30000;
+
+/** The reply to text starts within a second. A request that starts later than this after app text does not answer it. */
+export const APP_REPLY_MS = 10000;
+
+/** How many calls are remembered. A loop repeats one call, or takes turns between a few. */
+const MAX_CALLS = 32;
+
+/**
+ * Whether the user pressed a key or clicked in the last few seconds, as the browser reports it. `false` where the
+ * browser cannot say, so text sent there counts as the app's own.
+ */
+export const inUserGesture = () => globalThis.navigator?.userActivation?.isActive === true;
 
 /** One per session. */
 export class RepeatGuard {
-  constructor() {
-    /** @type {Map<string, number>} */ this._runs = new Map();
-    this._sent = false;
+  /** @param {{now?: () => number}} [o] `now`: millisecond clock, default `Date.now`. */
+  constructor(o = {}) {
+    this._now = o.now ?? (() => Date.now());
+    /** Runs per call, oldest first. @type {Map<string, number>} */ this._runs = new Map();
+    /** When the app sent text that no reply has answered yet. @type {number|null} */ this._appSentAt = null;
   }
 
-  /** The SDK sent text. @param {number} quietForMs How long the previous reply has been quiet. */
-  sent(quietForMs) {
-    this._sent = true;
-    if (quietForMs >= REPEAT_PAUSE_MS) this._runs.clear();
-  }
-
-  /** The user tapped or clicked. This holds even when text was sent a moment before, so no reply has to start first. */
-  userActed() {
+  /** The user did something (a tap, a click), or the conversation ended. */
+  startOver() {
     this._runs.clear();
-    this._sent = false;
+    this._appSentAt = null;
   }
 
-  /** A new request starts. With no text sent for it, it is the user's own. */
-  newRequest() {
-    if (!this._sent) this._runs.clear();
-    this._sent = false;
+  /**
+   * Text was sent.
+   * @param {boolean} byUser It came from a key press or a click (see {@link inUserGesture}).
+   * @param {number} quietMs How long the conversation has been quiet.
+   */
+  textSent(byUser, quietMs) {
+    if (byUser || quietMs >= REPEAT_PAUSE_MS) this._runs.clear();
+    this._appSentAt = byUser ? null : this._now();
   }
 
-  /** Count one run of a call and return how often it has run. @param {string} key */
-  count(key) {
-    const n = (this._runs.get(key) ?? 0) + 1;
-    this._runs.set(key, n);
-    return n;
+  /**
+   * A reply to the user or the app starts, on a session with a microphone. The first reply after app text answers
+   * that text. A new request that answers no app text is the user speaking.
+   * @param {boolean} newRequest It begins a new request, not a continuation of the one before.
+   */
+  replyStarted(newRequest) {
+    const answersApp = this._appSentAt !== null && this._now() - this._appSentAt < APP_REPLY_MS;
+    if (newRequest && !answersApp) this._runs.clear();
+    this._appSentAt = null;
+  }
+
+  /**
+   * A call is about to run.
+   * @param {string} key The call: its name and arguments.
+   * @returns {number} How many times it has come since the count last started over, this time included.
+   */
+  run(key) {
+    const count = (this._runs.get(key) ?? 0) + 1;
+    this._runs.delete(key);   // so it is stored again as the newest
+    this._runs.set(key, count);
+    if (this._runs.size > MAX_CALLS) this._runs.delete(this._runs.keys().next().value);
+    return count;
   }
 }

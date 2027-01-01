@@ -21,7 +21,7 @@
  *     directions, avatar ⇄ chat).
  *
  * Emits the transport-agnostic event subset (`transcript`, `turnStart`,
- * `turnEnd`, `toolCall`, `toolCallResult`, `toolCallInvalid`, `stateChange`,
+ * `turnEnd`, `toolCall`, `toolCallResult`, `toolCallInvalid`, `toolCallStopped`, `stateChange`,
  * `oauthRequired`, `oauthRequiredResult`, `responsePending`, `responseSettled`,
  * `brainStalled`, `toolSpiralDetected`, `sessionCompleted`, `warning`, `error`,
  * `ended`) with the same payload
@@ -48,6 +48,7 @@ import {
 } from '../core/stream.js';
 import { createSessionCompleter } from './session-complete.js';
 import { formNumberKeys, assertNumberValues, waitsForApp } from './pending-tool.js';
+import { RepeatGuard, inUserGesture } from './repeat-guard.js';
 
 // A bare `keepalive` segment (Genie pinging a still-open-but-otherwise-quiet stream)
 // is not perceivable output — it must not settle the "thinking" signal or the
@@ -90,6 +91,10 @@ export class KalturaChatSession extends Emitter {
    *   there is no hard-limit cold-reconnect escalation here — a chat turn is a plain HTTPS request
    *   with no socket to rebuild, so a stuck turn is bounded by the caller's own `sendText({signal})`
    *   abort, not by this session. Default 10. Set 0/false to disable.
+   * @param {number} [cfg.toolRepeatLimit] How many times an identical tool call may run with no user input in
+   *   between. The next one is not run and is reported as `toolCallStopped`. It stops a tool handler that answers a
+   *   call with `sendText()` from looping. User input is text sent from a key press or a click. Same option and
+   *   event as `KalturaAvatarSession`. Default 30. `0` turns it off.
    * @param {boolean} [cfg.sessionCompleteOnEnd] Signal genie (`POST {genieUrl}/thread/session_completed`) the moment this conversation truly ends. Default true; `false` disables the POST and its listeners entirely. See `KalturaAvatarSession`'s cfg doc for the full option set (identical names/defaults on both transports).
    * @param {string} [cfg.sessionCompletePath] Default `'/thread/session_completed'`.
    * @param {number} [cfg.sessionCompleteTimeoutMs] Default 5000.
@@ -165,6 +170,10 @@ export class KalturaChatSession extends Emitter {
     this._toolSpiralLimit = cfg.toolSpiralLimit ?? 10;
     this._turnToolSegCount = 0;
     this._toolSpiralSignaled = false;
+    // Stops an identical tool call that keeps running with no user in the loop (see repeat-guard.js). 0 turns it off.
+    this._toolRepeatLimit = cfg.toolRepeatLimit ?? 30;
+    this._repeatGuard = new RepeatGuard();
+    /** @type {number|null} */ this._turnEndedAt = null;
     // Signal genie the moment the conversation truly ends — the exact peer of
     // KalturaAvatarSession's completer (see session-complete.js).
     this._completer = createSessionCompleter({
@@ -241,7 +250,7 @@ export class KalturaChatSession extends Emitter {
    * Append one turn to `_turnChain` and return its promise. The chain itself
    * never rejects (a failed turn still rejects the returned promise for its
    * caller), so a failed turn never blocks the next one.
-   * @param {string} text @param {{signal?: AbortSignal, echo?: boolean}} opts
+   * @param {string} text @param {{signal?: AbortSignal, echo?: boolean, byUser?: boolean}} opts
    */
   _queueTurn(text, opts) {
     const run = () => this._converseTurn(text, opts);
@@ -260,7 +269,7 @@ export class KalturaChatSession extends Emitter {
    * Events fired during the turn: `transcript` (`{text, type:'user'}`) for the
    * sent text, `turnStart`/`responsePending` at dispatch, `transcript`
    * (`{text, type:'final'}`) per spoken segment, `toolCall`/`toolCallResult`/
-   * `toolCallInvalid` per client command, then `responseSettled`/`turnEnd`.
+   * `toolCallInvalid`/`toolCallStopped` per client command, then `responseSettled`/`turnEnd`.
    *
    * Request variables need the intellect's `allow_client_variables` gate ON
    * (it is on by default). When you send request variables and the gate is OFF,
@@ -283,10 +292,10 @@ export class KalturaChatSession extends Emitter {
   async sendText(text, opts = {}) {
     this._requireConnected('sendText');
     if (typeof text !== 'string' || !text.trim()) throw new KalturaError({ type: 'about:blank', title: 'bad sendText', code: 'bad_request', detail: 'sendText(text) needs a non-empty string.' });
-    return this._queueTurn(text, opts);
+    return this._queueTurn(text, { ...opts, byUser: inUserGesture() });   // read now: a gesture lapses within seconds, and the turn may wait in the queue
   }
 
-  /** @param {string} text @param {{signal?: AbortSignal, echo?: boolean}} opts `echo:false` skips the user-side `transcript` emit (kickoff only). */
+  /** @param {string} text @param {{signal?: AbortSignal, echo?: boolean, byUser?: boolean}} opts `echo:false` skips the user-side `transcript` emit (kickoff only). `byUser`: sent from a key press or a click. */
   async _converseTurn(text, opts) {
     this._requireConnected('sendText');   // re-check: state may have changed while queued
     const gen = this._sessionGen;
@@ -304,6 +313,7 @@ export class KalturaChatSession extends Emitter {
     this._turnToolSegCount = 0;
     this._toolSpiralSignaled = false;
     this._firedOAuthRequired.clear();
+    this._repeatGuard.textSent(!!opts.byUser, this._turnEndedAt === null ? 0 : this._now() - this._turnEndedAt);
     if (opts.echo !== false) this.emit('transcript', { text, type: 'user', speechId: null, words: [] });
     this.emit('turnStart', { speechId: null, turnId, isNewTurn: true });
     this.emit('responsePending', {});
@@ -358,6 +368,7 @@ export class KalturaChatSession extends Emitter {
       settle();
       this._clearBrainWatchdog();
       this._activeTurnAbort = null;
+      this._turnEndedAt = this._now();
       this.emit('turnEnd', { speechId: null, turnId });
     }
   }
@@ -592,6 +603,14 @@ export class KalturaChatSession extends Emitter {
         this.emit('toolCallInvalid', { call, errors: check.errors });
         return true;
       }
+    }
+    // Repeat guard (see repeat-guard.js). Like an invalid call, a stopped one runs no handler and can still be answered.
+    const count = this._toolRepeatLimit ? this._repeatGuard.run(key) : 0;
+    if (count > this._toolRepeatLimit) {
+      this._audit('tool.invoke', 'fail', { action: call.name, client: true, reason: 'repeat_limit' });
+      this._log('warn', `tool call "${call.name}" was not run: it already ran ${this._toolRepeatLimit} times with no user input in between (toolRepeatLimit)`);
+      this.emit('toolCallStopped', { call, count, limit: this._toolRepeatLimit });
+      return true;
     }
     this._audit('tool.invoke', 'success', { action: call.name, client: true });
     this.emit('toolCall', call);
