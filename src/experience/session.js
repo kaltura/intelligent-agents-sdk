@@ -650,14 +650,14 @@ export class KalturaAvatarSession extends Emitter {
     // Turn timing warnings and the `turnTimings` event. Observes only. See turn-monitor.js.
     this._turnMonitor = new TurnMonitor({
       emit: (name, payload) => this.emit(name, payload), isAudioOnly: () => this.mode === 'audio', isPaused: () => this.paused,
-      speechStartGraceMs: cfg.speechStartGraceMs, slowTurnMs: cfg.slowTurnMs, toolHeavyLimit: cfg.toolHeavyLimit,
+      speechStartGraceMs: cfg.speechStartGraceMs, slowTurnMs: cfg.slowTurnMs, toolHeavyLimit: cfg.toolHeavyLimit, now: this._now,
     });
     // Says whether an `agent_start_speech` begins a new request or continues the one before. The `isNewTurn` the
     // server sends cannot (a repeated command arrives as `false`), so the per-turn resets below follow this instead.
-    this._turnBoundary = new TurnBoundary({ quietMs: cfg.turnQuietMs });
+    this._turnBoundary = new TurnBoundary({ now: this._now, quietMs: cfg.turnQuietMs });
     // Stops an identical tool call that keeps running with no user in the loop (see repeat-guard.js). 0, a negative number or NaN turns it off.
     this._toolRepeatLimit = Math.max(0, cfg.toolRepeatLimit ?? 30) || 0;
-    this._repeatGuard = new RepeatGuard();
+    this._repeatGuard = new RepeatGuard(this._now);
   }
 
   // ─────────────────────────── connect ───────────────────────────

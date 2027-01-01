@@ -509,6 +509,24 @@ test('repeat guard: the reply to app text is known by its words, however the ser
   assert.equal(await framed((socket, advance, i) => { advance(31000); played(socket, advance, id(`r${i}`, 'Done.')); }), 7, 'never stopped: a reply that comes after 30 s answers nothing the app sent');
 });
 
+test('repeat guard: the pause and the 30 s wait follow the session clock (cfg.now)', async () => {
+  for (const [what, before, after] of [['the pause', REPEAT_PAUSE_MS, 0], ['the wait', 0, REPEAT_PAUSE_MS]]) {
+    let fake = null;
+    const advance = (ms) => { fake += ms; };
+    const { session, socket } = newAvatarSession({ cfg: { now: () => fake ?? Date.now(), toolRepeatLimit: 3 } });
+    scriptHappyPath(socket);
+    await session.connect();
+    fake = 5_000_000;
+    opening(socket);
+    const ran = [];
+    session.onToolCall('next_slide', () => ran.push(1));
+    played(socket, advance, id('voice'));
+    for (let i = 0; i < 6; i++) { advance(before); await appText({ session, socket }); advance(after); played(socket, advance, id(`r${i}`, 'Done.')); }
+    assert.equal(ran.length, 7, what);
+    await session.disconnect();
+  }
+});
+
 test('repeat guard: the reply in flight, started again after the handler sent the same words, does not pass for the answer', async () => {
   const { session, socket, advance, done } = await live({ toolRepeatLimit: 3 });
   opening(socket);
