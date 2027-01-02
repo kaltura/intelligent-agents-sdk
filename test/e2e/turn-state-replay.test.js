@@ -1,10 +1,10 @@
 /**
  * Per-turn state against what the server really sent. Each fixture in test/fixtures/turn-state/ is the socket
  * conversation recorded by `scripts/live-verify-turn-state.mjs` on a live agent that owns three client tools: typed and
- * spoken commands repeated, a spoken request that arrived in parts, a second send that replaced a reply, twelve commands
- * in a row, a `Presenter` and a `SiteNavigator`. The test replays it through a real `KalturaAvatarSession` on a fake
- * socket and a clock it controls, with the same plugins wired, and checks what the app was handed against the recorded
- * frames, which are the ground truth.
+ * spoken commands repeated, a command said again over the answer and before it, a spoken request that arrived in parts,
+ * a second send that replaced a reply, twelve commands in a row, a `Presenter` and a `SiteNavigator`. The test replays
+ * it through a real `KalturaAvatarSession` on a fake socket and a clock it controls, with the same plugins wired, and
+ * checks what the app was handed against the recorded frames, which are the ground truth.
  *
  * Refresh after a backend change: `node scripts/live-verify-turn-state.mjs --save-fixtures test/fixtures/turn-state`.
  */
@@ -23,7 +23,7 @@ const DIR = join(dirname(fileURLToPath(import.meta.url)), '../fixtures/turn-stat
 const fixtures = readdirSync(DIR).filter((f) => f.endsWith('.json')).sort().map((f) => ({ file: f, ...JSON.parse(readFileSync(join(DIR, f), 'utf8')) }));
 const MANIFEST = { version: 1, lang: 'en', generatedAt: '2026-01-01T00:00:00.000Z', pages: [{ path: '/alpha/', title: 'Alpha', sections: [] }, { path: '/beta/', title: 'Beta', sections: [] }] };
 /** Scenarios where the user made clearly separate requests: how many the SDK must see, whatever the server's flag says. */
-const SEPARATE = { A: 3, B: 3, C: 2, F: 12, G: 3, H: 3 };
+const SEPARATE = { A: 3, B: 3, C: 2, F: 12, G: 3, H: 3, T: 4, U: 2 };
 
 /** A call's identity, as the SDK keys its dedupe: name and arguments with sorted keys. @param {string} text */
 function callKey(text) {
@@ -98,7 +98,7 @@ function expectedCalls(fixture, starts) {
 }
 
 test('fixtures: the recorded conversations are present and carry the frames the SDK acts on', () => {
-  assert.deepEqual(fixtures.map((f) => f.scenario), ['A', 'B', 'C', 'D', 'E1', 'E2', 'E3', 'F', 'G', 'H', 'L2', 'L4']);
+  assert.deepEqual(fixtures.map((f) => f.scenario), ['A', 'B', 'C', 'D', 'E1', 'E2', 'E3', 'F', 'G', 'H', 'L2', 'L4', 'T', 'U']);
   for (const f of fixtures) {
     assert.ok(f.steps.every((s, i) => i === 0 || s.t >= f.steps[i - 1].t), `${f.file}: steps are in time order`);
     assert.ok(f.steps.some((s) => s.in === 'agent_start_speech') && f.steps.some((s) => s.tool), `${f.file}: replies and tool calls are recorded`);
@@ -124,6 +124,10 @@ test('fixtures: what the server really sent, which the old per-turn gate could n
   assert.ok(flags('A').filter((x) => x === false).length >= 2, 'typed "Next slide." three times: the server reports false for the repeats');
   assert.ok(flags('F').filter((x) => x === false).length >= 8, 'twelve in a row: false almost every time');
   assert.ok(flags('H').every((x) => x === false), 'Alpha, Beta, Alpha: false every time');
+  assert.ok(flags('T').length === 4 && flags('T').every((x) => x === false), 'spoken four times, each over the answer before: false every time');
+  assert.equal(fixtures.find((f) => f.scenario === 'T').steps.filter((s) => s.in === 'agentInterrupted').length, 3, 'the user spoke over three answers');
+  const joined = fixtures.find((f) => f.scenario === 'U').steps.filter((s) => s.in === 'agent_start_speech');
+  assert.deepEqual(joined.map((s) => [s.speechId.split('-transcript-')[1], s.isNewTurn]), [['Next slide.', false], ['Next slide. Next slide.', false]], 'said again before the answer: the server joins the repeat onto the words and says false');
   const replaced = fixtures.find((f) => f.scenario === 'E2').steps;
   const ends = replaced.filter((s) => s.in === 'agent_end_turn').length;
   assert.equal(replaced.filter((s) => s.in === 'agent_start_speech').length - ends, 1, 'a reply that a second send replaced never ends');

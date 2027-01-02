@@ -1,0 +1,231 @@
+{
+ "scenario": "T",
+ "name": "spoken \"Next slide.\" four times, each one over the avatar's answer to the one before",
+ "capturedFrom": "live-verify-turn-state.mjs",
+ "tools": {
+  "next": "next_slide_2bq8",
+  "goto": "goto_slide_2bq8",
+  "nav": "go_to_2bq8"
+ },
+ "steps": [
+  {
+   "t": 1834,
+   "in": "generatingSpeech",
+   "speechId": "mhEk-approved-permissions"
+  },
+  {
+   "t": 2035,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 2039,
+   "in": "stvFinishedGenerating",
+   "speechId": "mhEk-approved-permissions"
+  },
+  {
+   "t": 2048,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 2683,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 12698,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 13670,
+   "in": "agent_start_speech",
+   "speechId": "a7i1-transcript-Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 14374,
+   "in": "agent_raw_text",
+   "speechId": "a7i1-transcript-Next slide.",
+   "tool": "next_slide_2bq8 {}"
+  },
+  {
+   "t": 14954,
+   "in": "generatingSpeech",
+   "speechId": "a7i1-transcript-Next slide."
+  },
+  {
+   "t": 14956,
+   "in": "generatingSpeech",
+   "speechId": "a7i1-transcript-Next slide."
+  },
+  {
+   "t": 15133,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Next slide."
+  },
+  {
+   "t": 15432,
+   "in": "agent_end_turn",
+   "speechId": "a7i1-transcript-Next slide."
+  },
+  {
+   "t": 15434,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 15452,
+   "in": "stvFinishedGenerating",
+   "speechId": "a7i1-transcript-Next slide."
+  },
+  {
+   "t": 16043,
+   "in": "agentInterrupted"
+  },
+  {
+   "t": 16045,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 17101,
+   "in": "agent_start_speech",
+   "speechId": "KBJK-transcript-Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 17674,
+   "in": "agent_raw_text",
+   "speechId": "KBJK-transcript-Next slide.",
+   "tool": "next_slide_2bq8 {}"
+  },
+  {
+   "t": 18096,
+   "in": "generatingSpeech",
+   "speechId": "KBJK-transcript-Next slide."
+  },
+  {
+   "t": 18096,
+   "in": "generatingSpeech",
+   "speechId": "KBJK-transcript-Next slide."
+  },
+  {
+   "t": 18238,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Next slide."
+  },
+  {
+   "t": 18248,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 18263,
+   "in": "agent_end_turn",
+   "speechId": "KBJK-transcript-Next slide."
+  },
+  {
+   "t": 18825,
+   "in": "stvFinishedGenerating",
+   "speechId": "KBJK-transcript-Next slide."
+  },
+  {
+   "t": 19417,
+   "in": "agentInterrupted"
+  },
+  {
+   "t": 19417,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 20455,
+   "in": "agent_start_speech",
+   "speechId": "fklK-transcript-Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 21080,
+   "in": "agent_raw_text",
+   "speechId": "fklK-transcript-Next slide.",
+   "tool": "next_slide_2bq8 {}"
+  },
+  {
+   "t": 21887,
+   "in": "generatingSpeech",
+   "speechId": "fklK-transcript-Next slide."
+  },
+  {
+   "t": 21887,
+   "in": "generatingSpeech",
+   "speechId": "fklK-transcript-Next slide."
+  },
+  {
+   "t": 21893,
+   "in": "agent_end_turn",
+   "speechId": "fklK-transcript-Next slide."
+  },
+  {
+   "t": 22347,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Next slide."
+  },
+  {
+   "t": 22351,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 22351,
+   "in": "stvFinishedGenerating",
+   "speechId": "fklK-transcript-Next slide."
+  },
+  {
+   "t": 22933,
+   "in": "agentInterrupted"
+  },
+  {
+   "t": 22933,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 24159,
+   "in": "agent_start_speech",
+   "speechId": "ytaL-transcript-Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 24517,
+   "in": "agent_raw_text",
+   "speechId": "ytaL-transcript-Next slide.",
+   "tool": "next_slide_2bq8 {}"
+  },
+  {
+   "t": 25180,
+   "in": "generatingSpeech",
+   "speechId": "ytaL-transcript-Next slide."
+  },
+  {
+   "t": 25180,
+   "in": "generatingSpeech",
+   "speechId": "ytaL-transcript-Next slide."
+  },
+  {
+   "t": 25249,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Next slide."
+  },
+  {
+   "t": 25262,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 25264,
+   "in": "agent_end_turn",
+   "speechId": "ytaL-transcript-Next slide."
+  },
+  {
+   "t": 25635,
+   "in": "stvFinishedGenerating",
+   "speechId": "ytaL-transcript-Next slide."
+  },
+  {
+   "t": 27981,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

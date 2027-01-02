@@ -32,6 +32,8 @@
  * | Q  | spoken "Next slide." three times, while the handler answers every call with narration text | every spoken command runs, none is stopped |
  * | S  | the same command five times from a timer, marked `fromUser` | none is stopped, although the browser reports no gesture |
  * | R  | a spoken command again, over the avatar's long answer to the first one | informational: what the server sends for a command spoken over the reply, and what the SDK dispatches |
+ * | T  | spoken "Next slide." four times, each over the avatar's answer to the one before | every reply that called the tool ran it |
+ * | U  | spoken "Next slide." twice, the second before the avatar answers the first | when the server hands both back as one reply, that reply's call runs too |
  * | N  | a tool handler that answers every call with two texts | the loop ends at the limit |
  * | O  | a tool handler that answers every call with the same text twice, back to back | the loop ends at the limit, whether the server answers one of the two or both |
  *
@@ -83,6 +85,7 @@ const RULES = [
   `- The user asks for slide N (a number): call ${GOTO} with slide_num N.`,
   `- The user asks to see the Alpha page: call ${NAV} with path "/alpha/". The Beta page: path "/beta/".`,
   'Never describe the tools. Never repeat a call inside one answer.',
+  'This is a live voice conversation. The user hears you and does not read. Every answer, including the short confirmation after a tool call, must be spoken aloud by the avatar. Never answer with on-screen text.',
 ].join('\n');
 
 const report = new Report({ runId, target: target.name, browser: BROWSER, headed: HEADED });
@@ -431,7 +434,7 @@ const SCENARIOS = {
       await ev(page, 'testSpeak', 'Next slide.');
       const stopped = await ev(page, 'testWaitForEvent', { type: 'toolCallStopped', timeoutMs: 240000 });
       await sleep(14000);   // nothing may follow
-      return async (/** @type {Ev[]} */ evs) => judgeLoop('N', evs, { stopped, limit: 3 });
+      return async (/** @type {Ev[]} */ evs) => judgeLoop('N', evs, { stopped, limit: 3, manyStops: true });   // texts already on their way are answered too, and the agent may call the tool for them
     },
   },
   O: {
@@ -537,6 +540,52 @@ const SCENARIOS = {
           interruptions: cut, replies: sv.starts.map((st) => ({ words: st.id.replace(/^[^-]+-/, ''), serverIsNewTurn: st.isNewTurn })),
           turns, repliesThatCalledIt: repliesCalling(sv, NEXT).length, runs: dispatched(evs, NEXT).length,
         });
+      };
+    },
+  },
+  T: {
+    name: 'spoken "Next slide." four times, each one over the avatar\'s answer to the one before',
+    speech: [LEAD_S, 'Next slide.', 2.4, 'Next slide.', 2.4, 'Next slide.', 2.4, 'Next slide.', 240],
+    async run(/** @type {import('playwright').Page} */ page) {
+      await ev(page, 'testOnTool', NEXT);
+      await connectAndWaitOpening(page, 'T');
+      await sleep((LEAD_S + 40) * 1000);
+      return async (/** @type {Ev[]} */ evs) => {
+        const sv = serverView(evs);
+        const cut = evs.filter((e) => e.type === 'socket:in' && e.detail?.ev === 'agentInterrupted').length;
+        const calls = repliesCalling(sv, NEXT).length;
+        const runs = dispatched(evs, NEXT).length;
+        report.note('T: commands spoken over the reply', {
+          interruptions: cut, replies: sv.starts.map((st) => ({ words: st.id.replace(/^[^-]+-/, ''), serverIsNewTurn: st.isNewTurn })),
+          sdkIsNewTurn: evs.filter((e) => e.type === 'turnStart').map((e) => e.detail.isNewTurn), repliesThatCalledIt: calls, runs,
+        });
+        if (recovered(evs)) { report.note('T: INCONCLUSIVE, the agent streamed a tool spiral, so the SDK reconnected and resent the turn'); return; }
+        if (cut === 0 || calls < 2) { report.note('T: INCONCLUSIVE, no command landed over the avatar\'s answer, or the agent did not call the tool for it'); return; }
+        report.check(`T: every reply that called the tool ran it (${runs} of ${calls})`, runs === calls, { runs, calls });
+      };
+    },
+  },
+  U: {
+    name: 'spoken "Next slide." twice in a row, the second before the avatar answers the first',
+    speech: [LEAD_S, 'Next slide.', 1.1, 'Next slide.', 240],
+    async run(/** @type {import('playwright').Page} */ page) {
+      await ev(page, 'testOnTool', NEXT);
+      await connectAndWaitOpening(page, 'U');
+      await sleep((LEAD_S + 25) * 1000);
+      return async (/** @type {Ev[]} */ evs) => {
+        const sv = serverView(evs);
+        const words = sv.starts.map((st) => spokenWords(st.id));
+        const calls = repliesCalling(sv, NEXT).length;
+        const runs = dispatched(evs, NEXT).length;
+        report.note('U: a command said again before the answer', {
+          replies: sv.starts.map((st) => ({ words: st.id.replace(/^[^-]+-/, ''), serverIsNewTurn: st.isNewTurn })),
+          sdkIsNewTurn: evs.filter((e) => e.type === 'turnStart').map((e) => e.detail.isNewTurn), repliesThatCalledIt: calls, runs,
+        });
+        if (recovered(evs)) { report.note('U: INCONCLUSIVE, the agent streamed a tool spiral, so the SDK reconnected and resent the turn'); return; }
+        // The case under test: a reply that answers the words of the one before with the same words added once more.
+        const handedBack = words.some((w, i) => i > 0 && words[i - 1] && w === words[i - 1] + words[i - 1]);
+        if (!handedBack || calls < 2) { report.note('U: INCONCLUSIVE, the server did not hand the two commands back as one reply, or the agent did not call the tool in both replies'); return; }
+        report.check(`U: every reply that called the tool ran it (${runs} of ${calls})`, runs === calls, { runs, calls });
       };
     },
   },

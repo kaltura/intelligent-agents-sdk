@@ -84,18 +84,71 @@ test('a reply that ended, with no audio and no send after it, is continued until
   assert.equal(start(r, 'c3', false), true, 'the window has passed: the user spoke again');
 });
 
-test('a reply the user spoke over is continued while it is fresh, and is a new request once it has gone quiet', () => {
+test('a reply the user spoke over is continued when the next one adds words to it, and is a new request once it has gone quiet', () => {
   const r = rig();
-  start(r, 'a1');
-  r.advance(900); r.b.ended('a1');
+  const [a1, b2, c3] = ['a1-transcript-Okay so', 'b2-transcript-Okay so I would like', 'c3-transcript-Okay so I would like the next slide'];
+  start(r, a1);
+  r.advance(900); r.b.ended(a1);
   r.advance(20); r.b.startedTalking();
   r.advance(300); r.b.interrupted();
   r.advance(1); r.b.finishedTalking();                // the early finish that follows an interrupt is not a clean one
   r.advance(1500);
-  assert.equal(start(r, 'b2', false), false);
+  assert.equal(start(r, b2, false), false);
   r.b.interrupted();
   r.advance(TURN_QUIET_MS + 1);
-  assert.equal(start(r, 'c3', false), true);
+  assert.equal(start(r, c3, false), true);
+});
+
+test('after the user spoke over a reply, other words or the same words again are a new request', () => {
+  for (const [next, fresh] of [
+    ['b2-transcript-Next slide.', true],                       // the same command again
+    ['b2-transcript-Next slide. Next slide.', true],           // handed back with the repeat added
+    ['b2-transcript-Next slide, next slide, next slide.', true],   // said twice more
+    ['b2-transcript-Go back.', true],                          // other words
+    ['b2', true],                                              // an id with no words in it
+    ['b2-transcript-Next slide and then the one after', false],   // the request goes on
+  ]) {
+    const r = rig();
+    const a1 = 'a1-transcript-Next slide.';
+    start(r, a1);
+    r.advance(900); r.b.ended(a1);
+    r.advance(20); r.b.startedTalking();
+    r.advance(300); r.b.interrupted();
+    r.advance(1); r.b.finishedTalking();
+    r.advance(1500);
+    assert.equal(start(r, next, false), fresh, next);
+  }
+  // It is new too when the SDK sent something while that reply was being answered.
+  const t = rig();
+  start(t, 'a1-transcript-Next slide.');
+  t.advance(200); t.b.sent();
+  t.advance(700); t.b.startedTalking();
+  t.advance(300); t.b.interrupted();
+  t.advance(1500);
+  assert.equal(start(t, 'b2-transcript-Next slide. Next slide.', false), true);
+  // Without an interruption the reply in flight is still the same request.
+  const r = rig();
+  start(r, 'a1-transcript-Next slide.');
+  r.advance(900);
+  assert.equal(start(r, 'b2-transcript-Next slide.', false), false);
+});
+
+test('a command said again before the first answer was spoken is a new request, unless the SDK sent the repeat', () => {
+  for (const [next, sent, fresh] of [
+    ['b2-transcript-Next slide. Next slide.', false, true],
+    ['b2-transcript-Next slide, next slide, next slide.', false, true],
+    ['b2-transcript-Okay next slide. Next slide.', false, false],      // not the words of the reply before
+    ['b2-transcript-Next slide and the one after', false, false],      // the request goes on
+    ['b2-transcript-Next slide. Next slide.', true, false],            // a second send that replaced the reply
+  ]) {
+    const r = rig();
+    r.b.sent();                      // the first command may have been typed
+    r.advance(200); start(r, 'a1-transcript-Next slide.');
+    r.advance(900);
+    if (sent) r.b.sent();
+    r.advance(300);
+    assert.equal(start(r, next, false), fresh, `${next} sent=${sent}`);
+  }
 });
 
 test('a repeated frame with the id of the reply in flight changes nothing', () => {

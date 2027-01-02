@@ -299,6 +299,50 @@ test('a reply the user spoke over is not "played out", although the audio then e
   await done();
 });
 
+test('a command said again over the avatar\'s answer fires again, although the server says isNewTurn false', async () => {
+  const { session, socket, starts, advance, done } = await live();
+  opening(socket);
+  const fired = [];
+  session.onToolCall('next_slide', (a) => fired.push(a));
+  spoken(socket, advance, id('a1', 'Next time.'), { cutOff: true });   // runs, and the user speaks over the confirmation
+  spoken(socket, advance, id('b2'), { cutOff: true });                 // other words
+  spoken(socket, advance, id('c3'), { cutOff: true });                 // the same words again
+  spoken(socket, advance, id('d4'), { cutOff: true });
+  spoken(socket, advance, id('e5', 'Next slide, next slide, next slide.'));   // said three times in one go: one request
+  assert.equal(fired.length, 5);
+  assert.deepEqual(starts.map((s) => [s.isNewTurn, s.serverIsNewTurn]), Array(5).fill([true, false]));
+  await done();
+});
+
+test('a command said again before the first answer is spoken fires again, a typed double send does not', async () => {
+  const { session, socket, starts, advance, done } = await live();
+  opening(socket);
+  const fired = [];
+  session.onToolCall('next_slide', (a) => fired.push(a));
+  begin(socket, id('a1')); advance(600); call(socket, id('a1'));                         // spoken, the call is streamed...
+  advance(900); spoken(socket, advance, id('b2', 'Next slide. Next slide.'));            // ...and the user says it again: the server hands back both
+  assert.equal(fired.length, 2);
+  await session.speak('Next slide.'); advance(50);
+  begin(socket, id('c3')); advance(600); call(socket, id('c3'));
+  advance(300); await session.speak('Next slide.'); advance(50);                         // a second send replaces the reply
+  spoken(socket, advance, id('d4', 'Next slide. Next slide.'));
+  assert.equal(fired.length, 3);
+  assert.deepEqual(starts.map((s) => s.isNewTurn), [true, true, true, false]);
+  await done();
+});
+
+test('a request the user goes on with over the avatar\'s answer is still one request', async () => {
+  const { session, socket, starts, advance, done } = await live();
+  opening(socket);
+  const fired = [];
+  session.onToolCall('next_slide', (a) => fired.push(a));
+  spoken(socket, advance, id('a1', 'Next slide'), { cutOff: true });
+  spoken(socket, advance, id('b2', 'Next slide and then tell me about it'));
+  assert.equal(fired.length, 1);
+  assert.deepEqual(starts.map((s) => s.isNewTurn), [true, false]);
+  await done();
+});
+
 test('malformed frames do not break the boundary: no payload, no speech id, a speech id that is not a string', async () => {
   const { socket, starts, advance, done } = await live();
   assert.doesNotThrow(() => {
@@ -654,7 +698,7 @@ test('user: a voice command spoken over the reply to app text starts the count o
   const o = await atTheLimit();
   await appText(o);
   spoken(o.socket, o.advance, id('r1', 'Done.'), { text: 'other {}', cutOff: true });   // the avatar answers the app, the user speaks over it
-  spoken(o.socket, o.advance, id('v1', 'Go back.'), { text: 'prev_slide {}' });
+  spoken(o.socket, o.advance, id('v1', 'Done. Go back.'), { text: 'prev_slide {}' });   // the server hands back the words so far plus the new ones
   assert.equal(o.starts.at(-1).isNewTurn, false, 'the turn state takes it for the same request');
   await appText(o);
   spoken(o.socket, o.advance, id('r2', 'Done.'));
