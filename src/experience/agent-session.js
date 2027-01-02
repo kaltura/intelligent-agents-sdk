@@ -21,7 +21,7 @@
  *     attaches.
  *   - forwarding of the events an app needs to render the conversation:
  *       - on both transports: `transcript`, `turnStart`, `turnEnd`, `toolCall`,
- *         `toolCallResult`, `toolCallInvalid`, `oauthRequired`,
+ *         `toolCallResult`, `toolCallInvalid`, `toolCallStopped`, `oauthRequired`,
  *         `oauthRequiredResult`, `error`, `warning`,
  *         `responsePending`, `responseSettled`, `agentActionDenied`, `ended`;
  *       - avatar mode only: `turnFailed`, `speechChunk`, `avatarStartTalking`,
@@ -58,7 +58,7 @@ import { sanitizeJson } from '../core/safety.js';
  */
 const FORWARDED_EVENTS = [
   'transcript', 'turnStart', 'turnEnd', 'turnFailed',
-  'toolCall', 'toolCallResult', 'toolCallInvalid',
+  'toolCall', 'toolCallResult', 'toolCallInvalid', 'toolCallStopped',
   'oauthRequired', 'oauthRequiredResult',
   'error', 'warning', 'responsePending', 'responseSettled',
   'agentActionDenied',
@@ -231,7 +231,8 @@ export class KalturaAgentSession extends Emitter {
    * is buffered and dispatched on the new transport (rejects if the switch
    * fails, or if more than {@link SWITCH_SEND_BUFFER_MAX} sends pile up).
    * @param {string} text
-   * @param {{signal?: AbortSignal}} [opts] Chat mode only — abort the in-flight turn.
+   * @param {{signal?: AbortSignal, fromUser?: boolean}} [opts] `signal`: chat mode only, aborts the in-flight turn.
+   *   `fromUser`: both modes, see {@link KalturaAvatarSession#speak}.
    * @returns {Promise<object|boolean>}
    */
   async sendText(text, opts = {}) {
@@ -245,7 +246,7 @@ export class KalturaAgentSession extends Emitter {
 
   /** @param {string} text @param {object} opts */
   _deliver(text, opts) {
-    return this._mode === 'chat' ? this._transport.sendText(text, opts) : this._transport.speak(text);
+    return this._mode === 'chat' ? this._transport.sendText(text, opts) : this._transport.speak(text, { fromUser: opts?.fromUser });
   }
 
   /**

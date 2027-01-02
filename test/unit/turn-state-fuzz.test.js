@@ -22,6 +22,20 @@ const pick = (r, xs) => xs[Math.floor(r() * xs.length)];
  * The rule, from the log of everything that happened since the last reset. Not the class's code.
  * @param {{t:number, op:string, id?:string|null, isNewTurn?:boolean, type?:string}[]} log  Events in order, ending with the start being decided.
  */
+const wordsOf = (id) => (/^[A-Za-z0-9]+-transcript-(.*)$/s.exec(String(id))?.[1] ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+/** What the next reply's words add to the previous reply's words: nothing of the kind, a repeat only, or something new. */
+const added = (prevId, nextId) => {
+  const [a, b] = [wordsOf(prevId), wordsOf(nextId)];
+  if (a === '' || !b.startsWith(a) || b === a) return 'other';
+  const rest = b.slice(a.length);
+  // A repeat: some ending of the previous words, said one or more times.
+  for (let n = 1; n <= a.length; n++) {
+    const tail = a.slice(-n);
+    if (rest.length % n === 0 && tail.repeat(rest.length / n) === rest) return 'again';
+  }
+  return 'more';
+};
+
 function decide(log) {
   const cur = log[log.length - 1];
   const earlier = log.slice(0, -1);
@@ -45,6 +59,11 @@ function decide(log) {
   if (playedOut) return true;
   const lastSend = [...earlier].reverse().find((e) => e.op === 'sent');
   if (ended && lastSend && lastSend.t >= ended.t) return true;
+  // The user spoke over it: a new request, unless this reply answers the same words with new ones added.
+  const what = added(lastStart.id, cur.id);
+  if (since.some((e) => e.op === 'interrupted') && what !== 'more') return true;
+  // Said again before the answer was spoken: the same words plus a repeat, and the SDK sent nothing since that reply began.
+  if (what === 'again' && !(lastSend && lastSend.t >= lastStart.t)) return true;
   // A frame of the previous reply refreshes it.
   const alive = since.filter((e, i) => (['activity', 'speech', 'ended', 'talking', 'interrupted'].includes(e.op) || (e.op === 'finished' && counts(i))) && (e.id === undefined || e.id === lastStart.id));
   const lastActivity = Math.max(lastStart.t, ...alive.map((e) => e.t));
@@ -58,7 +77,7 @@ test('TurnBoundary agrees with an independent model of the rule on 400 random se
     let t = 1000;
     const b = new TurnBoundary({ now: () => t });
     /** @type {any[]} */ let log = [];
-    const ids = ['a', 'b', 'c', 'd', 'e'];
+    const ids = ['a-transcript-Go', 'b-transcript-Go on', 'c-transcript-Go on now.', 'd-transcript-Stop', 'e-transcript-Go go', 'f', 'g-transcript-Go on, on, on', 'h-transcript-Go. Go! Go?'];
     for (let i = 0; i < 120; i++) {
       t += pick(r, [0, 0, 5, 200, 900, 2500, 7000, TURN_QUIET_MS - 100, TURN_QUIET_MS, TURN_QUIET_MS + 100, 40000]);
       const op = pick(r, ['start', 'start', 'activity', 'ended', 'talking', 'finished', 'interrupted', 'sent', 'reset', 'start', 'segment', 'speech', 'failed']);
@@ -116,8 +135,8 @@ test('TurnBoundary properties that hold for any input', () => {
       else if (op === 'finished') b.finishedTalking();
       else if (op === 'interrupted') b.interrupted();
       else b.sent();
-      assert.ok(Object.keys(b).length <= 5, 'a fixed number of fields');
-      assert.ok(b._prev === null || Object.keys(b._prev).length === 9, 'one record for the previous reply, nothing accumulates');
+      assert.ok(Object.keys(b).length <= 6, 'a fixed number of fields');
+      assert.ok(b._prev === null || Object.keys(b._prev).length === 10, 'one record for the previous reply, nothing accumulates');
     }
   }
 });

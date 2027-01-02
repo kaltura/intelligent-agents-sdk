@@ -1065,6 +1065,51 @@ test('tool spiral HARD recovery: auto-resends the stuck speak() turn too, not ju
   session.disconnect();
 });
 
+test('tool spiral HARD recovery: the repeat guard counts the resend as app text, and a voice command still starts the count over', async () => {
+  // The app sends a command twice. The second reply is a tool spiral, so the SDK rebuilds the session and
+  // resends the turn. The user speaks the command before the resend goes out. The resend's reply is the
+  // app's second run since the user spoke, so the app's next two sends are stopped.
+  let liveSocket = null;
+  const multiFactory = () => { const s = new FakeSocket(); liveSocket = s; scriptHappyPath(s, { openingLine: true }); return s; };
+  const onBeforeSend = async (text, ctx) => { if (ctx.kind === 'spiralRecovery') await delay(300); return text; };
+  const { session } = newSession({ cfg: { toolSpiralLimit: 3, hardToolSpiralLimit: 6, toolRepeatLimit: 2, socketFactory: multiFactory, onBeforeSend } });
+  await session.connect();
+  const firstSocket = liveSocket;
+  const ran = []; const stopped = [];
+  session.onToolCall('next_slide', () => { ran.push(1); });
+  session.on('toolCallStopped', (p) => stopped.push(p.count));
+  const reply = async (socket, speechId, toolSegments = 1) => {
+    socket.server('agent_start_speech', { speechId, isNewTurn: true });
+    for (let i = 0; i < toolSegments; i++) socket.server('agent_raw_text', { speechId, delta: JSON.stringify({ type: 'tool', content: 'next_slide {}' }) });
+    if (toolSegments > 1) return;   // a spiral: no words, no end
+    socket.server('agent_raw_text', { speechId, delta: JSON.stringify({ type: 'avatar', content: 'Sure.' }) });
+    socket.server('agent_end_turn', { speechId }); socket.server('stvFinishedGenerating', { speechId });
+    socket.server('stvStartedTalking', {}); socket.server('stvFinishedTalking', { agentContent: 'Sure.' });
+    await delay(5);
+  };
+
+  await session.speak('Next slide.'); await reply(firstSocket, 'a1-transcript-Next slide.');
+  await session.speak('Next slide.'); await reply(firstSocket, 'a2-transcript-Next slide.', 6);
+  await delay(200);
+  const secondSocket = liveSocket;
+  assert.notEqual(secondSocket, firstSocket, 'hard recovery must have rebuilt the socket');
+  assert.deepEqual([ran.length, stopped, textsEntered(secondSocket)], [2, [], []], 'two runs, and the resend is still in the hook');
+
+  await reply(secondSocket, 'v1-transcript-Next slide.');   // the user speaks the command
+  await delay(300);
+  assert.deepEqual(textsEntered(secondSocket), [`${SPIRAL_RECOVERY_PREFIX}Next slide.`]);
+  await reply(secondSocket, `r1-transcript-${SPIRAL_RECOVERY_PREFIX}Next slide.`);
+  assert.deepEqual([ran.length, stopped], [4, []], 'the voice command and the resend both ran');
+
+  await session.speak('Next slide.'); await reply(secondSocket, 'a3-transcript-Next slide.');
+  await session.speak('Next slide.'); await reply(secondSocket, 'a4-transcript-Next slide.');
+  assert.deepEqual([ran.length, stopped], [4, [3, 4]]);
+
+  await reply(secondSocket, 'v2-transcript-Next slide.');   // the user speaks again: it runs
+  assert.deepEqual([ran.length, stopped], [5, [3, 4]]);
+  session.disconnect();
+});
+
 test('tool spiral HARD recovery: recoverFromSpiral:false suppresses the resend but still reports lastTurnText', async () => {
   let liveSocket = null;
   const multiFactory = () => { const s = new FakeSocket(); liveSocket = s; scriptHappyPath(s, { openingLine: true }); return s; };

@@ -28,7 +28,7 @@ class FakeTransport extends Emitter {
     this.state = 'connected';
   }
   disconnect() { this.calls.push(['disconnect']); this.state = 'closed'; }
-  async speak(text) { this.calls.push(['speak', text]); }
+  async speak(text, opts) { this.calls.push(['speak', text, opts]); }
   async sendText(text, opts) { this.calls.push(['sendText', text, opts]); return { text: `echo:${text}`, threadId: this.threadId }; }
   onToolCall(name, handler, schema) {
     const entry = { name, handler, schema };
@@ -92,6 +92,9 @@ test('connect builds the starting transport with the merged shared cfg and forwa
   session.on('transcript', (p) => got.push(p));
   t.emit('transcript', { text: 'hi', type: 'final' });
   assert.deepEqual(got, [{ text: 'hi', type: 'final' }]);
+  session.on('toolCallStopped', (p) => got.push(p));
+  t.emit('toolCallStopped', { call: { name: 'next_slide' }, count: 31, limit: 30 });
+  assert.deepEqual(got[1], { call: { name: 'next_slide' }, count: 31, limit: 30 });
 });
 
 test('forwards the reply-rendering avatar events; disclosure and micStarted stay on the transport', async () => {
@@ -169,8 +172,19 @@ test('sendText delegates: chat → transport.sendText, avatar → transport.spea
   await av.session.connect();
   const r2 = await av.session.sendText('hello');
   assert.equal(r2, undefined);
-  assert.deepEqual(av.made.avatar[0].calls.at(-1), ['speak', 'hello']);
+  assert.deepEqual(av.made.avatar[0].calls.at(-1), ['speak', 'hello', { fromUser: undefined }]);
   await assert.rejects(() => new KalturaAgentSession({ token: CONV_KS }).sendText('x'), (e) => e.code === 'invalid_state');
+});
+
+test('sendText passes fromUser on to both transports', async () => {
+  const chat = newSession({ cfg: { mode: 'chat' } });
+  await chat.session.connect();
+  await chat.session.sendText('next', { fromUser: true });
+  assert.deepEqual(chat.made.chat[0].calls.at(-1), ['sendText', 'next', { fromUser: true }]);
+  const av = newSession();
+  await av.session.connect();
+  await av.session.sendText('next', { fromUser: true });
+  assert.deepEqual(av.made.avatar[0].calls.at(-1), ['speak', 'next', { fromUser: true }]);
 });
 
 // ───────────────────────── switchMode ─────────────────────────

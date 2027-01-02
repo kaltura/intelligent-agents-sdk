@@ -25,6 +25,17 @@
  * | F  | typed "Next slide." twelve times           | every call is dispatched, and `toolSpiralDetected` fires only when one reply itself streamed ten tool segments |
  * | G  | `Presenter` with `oneNavPerTurn`, slides 2, 3, 4 | every request whose first call changes the slide moves it, and no more than one move per distinct call |
  * | H  | `SiteNavigator`, Alpha, Beta, Alpha        | every request navigates once, and a drop as `once_per_turn` happens only for a second call inside one request |
+ * | I  | a tool handler that answers every call with `speak()` | the loop ends: the call runs up to the limit, the next one is stopped with `toolCallStopped` |
+ * | J  | the same typed command, first from real clicks, then from the app alone | text sent from a click is never stopped, app text is stopped at the limit |
+ * | M  | chat transport: a tool handler that answers every call with `sendText()` | the loop ends at the limit |
+ * | P  | the app sends a command up to the limit, then the user speaks the same command | the spoken command runs and starts the count over, the app's next sends are counted from there |
+ * | Q  | spoken "Next slide." three times, while the handler answers every call with narration text | every spoken command runs, none is stopped |
+ * | S  | the same command five times from a timer, marked `fromUser` | none is stopped, although the browser reports no gesture |
+ * | R  | a spoken command again, over the avatar's long answer to the first one | informational: what the server sends for a command spoken over the reply, and what the SDK dispatches |
+ * | T  | spoken "Next slide." four times, each over the avatar's answer to the one before | every reply that called the tool ran it |
+ * | U  | spoken "Next slide." twice, the second before the avatar answers the first | when the server hands both back as one reply, that reply's call runs too |
+ * | N  | a tool handler that answers every call with two texts | the loop ends at the limit |
+ * | O  | a tool handler that answers every call with the same text twice, back to back | the loop ends at the limit, whether the server answers one of the two or both |
  *
  * Needs `say` (macOS) and `ffmpeg` for the spoken scenarios, which run in Chromium only (its fake microphone plays a file). The typed
  * scenarios also run in `--browser firefox|webkit|chrome`.
@@ -74,6 +85,7 @@ const RULES = [
   `- The user asks for slide N (a number): call ${GOTO} with slide_num N.`,
   `- The user asks to see the Alpha page: call ${NAV} with path "/alpha/". The Beta page: path "/beta/".`,
   'Never describe the tools. Never repeat a call inside one answer.',
+  'This is a live voice conversation. The user hears you and does not read. Every answer, including the short confirmation after a tool call, must be spoken aloud by the avatar. Never answer with on-screen text.',
 ].join('\n');
 
 const report = new Report({ runId, target: target.name, browser: BROWSER, headed: HEADED });
@@ -287,6 +299,23 @@ function judgeDispatches(id, evs, name, opt = {}) {
 }
 
 /**
+ * A loop in which a tool handler answers every call with text: the call runs `limit` times, the next one is stopped and
+ * reported, and nothing runs after that.
+ * @param {string} id @param {Ev[]} evs @param {{stopped: boolean, limit: number, manyStops?: boolean}} o `manyStops`: replies already on their way when the call was stopped may ask for it again.
+ */
+function judgeLoop(id, evs, { stopped, limit, manyStops = false }) {
+  const runs = dispatched(evs, NEXT).length;
+  const stops = evs.filter((e) => e.type === 'toolCallStopped').map((e) => ({ name: e.detail.call?.name, count: e.detail.count, limit: e.detail.limit }));
+  const gestures = evs.filter((e) => e.type === 'app:send').map((e) => e.detail.gesture);
+  report.note(`${id}: loop`, { runs, stops, handlerSendsInAGesture: gestures.filter((g) => g !== false).length, spiralEvents: evs.filter((e) => e.type === 'toolSpiralDetected' || e.type === 'toolSpiralRecovering').length });
+  if (gestures.some((g) => g !== false)) { report.note(`${id}: INCONCLUSIVE, the browser reported a user gesture for a send the handler made`); return; }
+  if (!stopped && runs < limit) { report.note(`${id}: INCONCLUSIVE, the agent stopped calling the tool on its own`); return; }
+  report.check(`${id}: the call ran ${limit} times and no more (${runs})`, runs === limit, { runs });
+  const first = stops[0];
+  report.check(`${id}: toolCallStopped fired ${manyStops ? 'first' : 'once,'} for call ${limit + 1}, and names it`, (manyStops ? stops.length >= 1 : stops.length === 1) && first.name === NEXT && first.count === limit + 1 && first.limit === limit, { stops });
+}
+
+/**
  * Silent replies and the warning that names them. An avatar speaks only `avatar` and `avatar-filler` segments, so every
  * reply that played audio must have streamed one, and every `speech_not_started` must carry the cause the frames show.
  * @param {string} id @param {Ev[]} evs
@@ -349,6 +378,230 @@ function doubleSend(gapMs) {
 }
 
 const SCENARIOS = {
+  // I, J, N, O, M, P, Q and S test the repeat guard. It treats text sent from a user gesture as the user's, and Playwright's evaluate()
+  // counts as a gesture in the page. So the app-only part of each scenario sends from in-page timers, starts after the
+  // gesture has lapsed (9 s is past every browser's few seconds), and is not polled from here while it runs.
+  I: {
+    name: 'a tool handler that answers every call with a later speak()',
+    harness: { repeatLimit: 4 },
+    async run(/** @type {import('playwright').Page} */ page) {
+      // The delay also puts the send after the reply ended, as a handler that waits for a transition does. A send made
+      // at once replaces the reply in flight, which is the same request, so the call is dropped there.
+      await ev(page, 'testOnToolSpeak', { name: NEXT, text: 'Next slide.', delayMs: 9000 });
+      await connectAndWaitOpening(page, 'I');
+      await ev(page, 'testSpeak', 'Next slide.');
+      const stopped = await ev(page, 'testWaitForEvent', { type: 'toolCallStopped', timeoutMs: 240000 });
+      await sleep(14000);   // nothing may follow
+      return async (/** @type {Ev[]} */ evs) => judgeLoop('I', evs, { stopped, limit: 4 });
+    },
+  },
+  J: {
+    name: 'the same typed command, first from real clicks, then from the app alone',
+    harness: { repeatLimit: 3 },
+    async run(/** @type {import('playwright').Page} */ page) {
+      await ev(page, 'testOnTool', NEXT);
+      await connectAndWaitOpening(page, 'J');
+      for (let i = 0; i < 5; i++) {
+        await sleep(500);
+        await page.mouse.click(5, 5);   // a real click: the browser reports a user gesture for the next few seconds
+        await ev(page, 'testSpeak', 'Next slide.');
+        await settle(page, i + 1, { quietMs: 2500, timeoutMs: 60000 });
+      }
+      await ev(page, 'testSendSeries', { texts: ['Next slide.', 'Next slide.', 'Next slide.'], firstDelayMs: 9000, gapMs: 9000 });
+      await sleep(9000 + 3 * 9000 + 6000);
+      return async (/** @type {Ev[]} */ evs) => {
+        const user = evs.filter((e) => e.type === 'speak:call').map((e) => e.detail.gesture);
+        const app = evs.filter((e) => e.type === 'app:send').map((e) => e.detail.gesture);
+        const runs = dispatched(evs, NEXT).length;
+        const stops = evs.filter((e) => e.type === 'toolCallStopped').map((e) => e.detail.count);
+        const calls = repliesCalling(serverView(evs), NEXT).length;
+        report.note('J: sends', { user, app, runs, stops, repliesThatCalledIt: calls });
+        report.check('J: the browser reported a gesture for the five clicked sends and none for the three app sends', user.length === 5 && user.every((g) => g === true) && app.length === 3 && app.every((g) => g === false), { user, app });
+        if (calls < 8) { report.note('J: INCONCLUSIVE, the agent did not call the tool in every reply'); return; }
+        // Limit 3. Each clicked send starts the count over, so the last leaves it at 1. Then two app sends run and the third is stopped.
+        report.check(`J: all five clicked sends ran, then two of the three app sends (${runs} runs)`, runs === 7, { runs });
+        report.check('J: the third app send was stopped as the 4th run', JSON.stringify(stops) === '[4]', { stops });
+      };
+    },
+  },
+  N: {
+    name: 'a tool handler that answers every call with two texts',
+    harness: { repeatLimit: 3 },
+    async run(/** @type {import('playwright').Page} */ page) {
+      // Each text gets its own reply. Only the second asks for the call again.
+      await ev(page, 'testOnToolSpeak', { name: NEXT, texts: ['Thank you.', 'Next slide.'], delayMs: 9000, gapMs: 4000 });
+      await connectAndWaitOpening(page, 'N');
+      await ev(page, 'testSpeak', 'Next slide.');
+      const stopped = await ev(page, 'testWaitForEvent', { type: 'toolCallStopped', timeoutMs: 240000 });
+      await sleep(14000);   // nothing may follow
+      return async (/** @type {Ev[]} */ evs) => judgeLoop('N', evs, { stopped, limit: 3, manyStops: true });   // texts already on their way are answered too, and the agent may call the tool for them
+    },
+  },
+  O: {
+    name: 'a tool handler that answers every call with the same text twice, back to back',
+    harness: { repeatLimit: 3 },
+    async run(/** @type {import('playwright').Page} */ page) {
+      await ev(page, 'testOnToolSpeak', { name: NEXT, texts: ['Next slide.', 'Next slide.'], delayMs: 9000 });
+      await connectAndWaitOpening(page, 'O');
+      await ev(page, 'testSpeak', 'Next slide.');
+      const stopped = await ev(page, 'testWaitForEvent', { type: 'toolCallStopped', timeoutMs: 240000 });
+      await sleep(14000);   // nothing may run after it
+      return async (/** @type {Ev[]} */ evs) => {
+        const sv = serverView(evs);
+        report.note('O: what the server started', { sends: evs.filter((e) => e.type === 'app:send').length, replies: sv.starts.length, repliesThatCalledIt: repliesCalling(sv, NEXT).length });
+        judgeLoop('O', evs, { stopped, limit: 3, manyStops: true });
+      };
+    },
+  },
+  P: {
+    name: 'the app sends a command up to the limit, then the user speaks the same command',
+    harness: { repeatLimit: 2 },
+    speech: [LEAD_S + 45, 'Next slide.', 240],
+    async run(/** @type {import('playwright').Page} */ page) {
+      await ev(page, 'testOnTool', NEXT);
+      await connectAndWaitOpening(page, 'P');
+      // Two app sends before the spoken command (about 50 s after the opening), two after it.
+      await ev(page, 'testSendSeries', { texts: ['Next slide.', 'Next slide.'], firstDelayMs: 9000, gapMs: 13000 });
+      await ev(page, 'testSendSeries', { texts: ['Next slide.', 'Next slide.'], firstDelayMs: 80000, gapMs: 15000 });
+      await sleep(80000 + 15000 + 20000);
+      return async (/** @type {Ev[]} */ evs) => {
+        const app = evs.filter((e) => e.type === 'app:send').map((e) => e.detail.gesture);
+        const runs = dispatched(evs, NEXT).length;
+        const stops = evs.filter((e) => e.type === 'toolCallStopped').map((e) => e.detail.count);
+        const sv = serverView(evs);
+        const calls = repliesCalling(sv, NEXT).length;
+        report.note('P: sends', { app, replies: sv.starts.map((st) => st.id.replace(/^[^-]+-/, '')), runs, stops, repliesThatCalledIt: calls });
+        if (app.some((g) => g !== false)) { report.note('P: INCONCLUSIVE, the browser reported a user gesture for an app send'); return; }
+        if (recovered(evs)) { report.note('P: INCONCLUSIVE, the agent streamed a tool spiral, so the SDK reconnected and resent the turn'); return; }
+        if (calls < 5) { report.note('P: INCONCLUSIVE, the agent did not call the tool in every reply, or the spoken command was not heard'); return; }
+        // Limit 2. Two app sends run. The spoken command would be run 3, and it runs because voice starts the count over.
+        // The next app send is run 2, and the last one is stopped as run 3.
+        report.check(`P: the spoken command ran although the count was at the limit (${runs} runs)`, runs === 4, { runs });
+        report.check('P: only the last app send was stopped, as the 3rd run since the user spoke', JSON.stringify(stops) === '[3]', { stops });
+      };
+    },
+  },
+  Q: {
+    name: 'spoken "Next slide." three times, while the handler answers every call with narration text',
+    harness: { repeatLimit: 2 },
+    speech: [LEAD_S + 10, 'Next slide.', 35, 'Next slide.', 35, 'Next slide.', 240],
+    async run(/** @type {import('playwright').Page} */ page) {
+      await ev(page, 'testOnToolSpeak', { name: NEXT, text: 'Say one short sentence about this slide.', delayMs: 0 });
+      await connectAndWaitOpening(page, 'Q');
+      await sleep((LEAD_S + 10 + 3 * 40 + 20) * 1000);
+      return async (/** @type {Ev[]} */ evs) => {
+        const app = evs.filter((e) => e.type === 'app:send').map((e) => e.detail.gesture);
+        const runs = dispatched(evs, NEXT).length;
+        const stops = evs.filter((e) => e.type === 'toolCallStopped').map((e) => e.detail.count);
+        const sv = serverView(evs);
+        report.note('Q: sends', { app, replies: sv.starts.map((st) => st.id.replace(/^[^-]+-/, '')), runs, stops });
+        if (app.some((g) => g !== false)) { report.note('Q: INCONCLUSIVE, the browser reported a user gesture for a send the handler made'); return; }
+        if (recovered(evs)) { report.note('Q: INCONCLUSIVE, the agent streamed a tool spiral, so the SDK reconnected and resent the turn'); return; }
+        if (runs + stops.length < 3) { report.note('Q: INCONCLUSIVE, the agent did not call the tool for every spoken command, or a command was not heard'); return; }
+        report.check(`Q: every spoken command ran (${runs} runs)`, runs >= 3, { runs });
+        report.check('Q: nothing was stopped', stops.length === 0, { stops });
+      };
+    },
+  },
+  S: {
+    name: 'the same command five times from a timer, marked fromUser',
+    harness: { repeatLimit: 2 },
+    async run(/** @type {import('playwright').Page} */ page) {
+      await ev(page, 'testOnTool', NEXT);
+      await connectAndWaitOpening(page, 'S');
+      await ev(page, 'testSendSeries', { texts: Array(5).fill('Next slide.'), firstDelayMs: 9000, gapMs: 9000, fromUser: true });
+      await sleep(9000 + 5 * 9000 + 6000);
+      return async (/** @type {Ev[]} */ evs) => {
+        const app = evs.filter((e) => e.type === 'app:send').map((e) => e.detail.gesture);
+        const runs = dispatched(evs, NEXT).length;
+        const stops = evs.filter((e) => e.type === 'toolCallStopped').map((e) => e.detail.count);
+        const calls = repliesCalling(serverView(evs), NEXT).length;
+        report.note('S: sends', { app, runs, stops, repliesThatCalledIt: calls });
+        if (app.some((g) => g !== false)) { report.note('S: INCONCLUSIVE, the browser reported a user gesture for a timer send'); return; }
+        if (recovered(evs)) { report.note('S: INCONCLUSIVE, the agent streamed a tool spiral, so the SDK reconnected and resent the turn'); return; }
+        if (calls < 5) { report.note('S: INCONCLUSIVE, the agent did not call the tool in every reply'); return; }
+        report.check(`S: all five sends ran (${runs} runs), with the limit at 2`, runs === 5, { runs });
+        report.check('S: nothing was stopped', stops.length === 0, { stops });
+      };
+    },
+  },
+  R: {
+    name: 'a spoken command again, over the avatar\'s long answer to the first one',
+    speech: [LEAD_S, 'Next slide, and then tell me a long story about the ocean.', 7, 'Next slide.', 240],
+    async run(/** @type {import('playwright').Page} */ page) {
+      await ev(page, 'testOnTool', NEXT);
+      await connectAndWaitOpening(page, 'R');
+      await sleep((LEAD_S + 45) * 1000);
+      return async (/** @type {Ev[]} */ evs) => {
+        const sv = serverView(evs);
+        const cut = evs.filter((e) => e.type === 'socket:in' && e.detail?.ev === 'agentInterrupted').length;
+        const turns = evs.filter((e) => e.type === 'turnStart').map((e) => ({ sdk: e.detail.isNewTurn, server: e.detail.serverIsNewTurn }));
+        report.note('R: a command spoken over the reply (informational)', {
+          interruptions: cut, replies: sv.starts.map((st) => ({ words: st.id.replace(/^[^-]+-/, ''), serverIsNewTurn: st.isNewTurn })),
+          turns, repliesThatCalledIt: repliesCalling(sv, NEXT).length, runs: dispatched(evs, NEXT).length,
+        });
+      };
+    },
+  },
+  T: {
+    name: 'spoken "Next slide." four times, each one over the avatar\'s answer to the one before',
+    speech: [LEAD_S, 'Next slide.', 2.4, 'Next slide.', 2.4, 'Next slide.', 2.4, 'Next slide.', 240],
+    async run(/** @type {import('playwright').Page} */ page) {
+      await ev(page, 'testOnTool', NEXT);
+      await connectAndWaitOpening(page, 'T');
+      await sleep((LEAD_S + 40) * 1000);
+      return async (/** @type {Ev[]} */ evs) => {
+        const sv = serverView(evs);
+        const cut = evs.filter((e) => e.type === 'socket:in' && e.detail?.ev === 'agentInterrupted').length;
+        const calls = repliesCalling(sv, NEXT).length;
+        const runs = dispatched(evs, NEXT).length;
+        report.note('T: commands spoken over the reply', {
+          interruptions: cut, replies: sv.starts.map((st) => ({ words: st.id.replace(/^[^-]+-/, ''), serverIsNewTurn: st.isNewTurn })),
+          sdkIsNewTurn: evs.filter((e) => e.type === 'turnStart').map((e) => e.detail.isNewTurn), repliesThatCalledIt: calls, runs,
+        });
+        if (recovered(evs)) { report.note('T: INCONCLUSIVE, the agent streamed a tool spiral, so the SDK reconnected and resent the turn'); return; }
+        if (cut === 0 || calls < 2) { report.note('T: INCONCLUSIVE, no command landed over the avatar\'s answer, or the agent did not call the tool for it'); return; }
+        report.check(`T: every reply that called the tool ran it (${runs} of ${calls})`, runs === calls, { runs, calls });
+      };
+    },
+  },
+  U: {
+    name: 'spoken "Next slide." twice in a row, the second before the avatar answers the first',
+    speech: [LEAD_S, 'Next slide.', 1.1, 'Next slide.', 240],
+    async run(/** @type {import('playwright').Page} */ page) {
+      await ev(page, 'testOnTool', NEXT);
+      await connectAndWaitOpening(page, 'U');
+      await sleep((LEAD_S + 25) * 1000);
+      return async (/** @type {Ev[]} */ evs) => {
+        const sv = serverView(evs);
+        const words = sv.starts.map((st) => spokenWords(st.id));
+        const calls = repliesCalling(sv, NEXT).length;
+        const runs = dispatched(evs, NEXT).length;
+        report.note('U: a command said again before the answer', {
+          replies: sv.starts.map((st) => ({ words: st.id.replace(/^[^-]+-/, ''), serverIsNewTurn: st.isNewTurn })),
+          sdkIsNewTurn: evs.filter((e) => e.type === 'turnStart').map((e) => e.detail.isNewTurn), repliesThatCalledIt: calls, runs,
+        });
+        if (recovered(evs)) { report.note('U: INCONCLUSIVE, the agent streamed a tool spiral, so the SDK reconnected and resent the turn'); return; }
+        // The case under test: a reply that answers the words of the one before with the same words added once more.
+        const handedBack = words.some((w, i) => i > 0 && words[i - 1] && w === words[i - 1] + words[i - 1]);
+        if (!handedBack || calls < 2) { report.note('U: INCONCLUSIVE, the server did not hand the two commands back as one reply, or the agent did not call the tool in both replies'); return; }
+        report.check(`U: every reply that called the tool ran it (${runs} of ${calls})`, runs === calls, { runs, calls });
+      };
+    },
+  },
+  M: {
+    name: 'chat transport: a tool handler that answers every call with a later sendText()',
+    harness: { mode: 'chat', repeatLimit: 3 },
+    async run(/** @type {import('playwright').Page} */ page) {
+      await ev(page, 'testOnToolSpeak', { name: NEXT, text: 'Next slide.', delayMs: 9000 });
+      const c = await ev(page, 'testConnect');
+      report.check('M: connect() resolved', c.ok, c.ok ? undefined : c);
+      await ev(page, 'testSendText', 'Next slide.');
+      const stopped = await ev(page, 'testWaitForEvent', { type: 'toolCallStopped', timeoutMs: 180000 });
+      await sleep(14000);   // nothing may follow
+      return async (/** @type {Ev[]} */ evs) => judgeLoop('M', evs, { stopped, limit: 3 });
+    },
+  },
   A: {
     name: 'typed "Next slide." three times',
     async run(/** @type {import('playwright').Page} */ page) {
@@ -540,6 +793,7 @@ SCENARIOS.L11 = continuousSpeech('L11', 175, { voice: 'Thomas', language: 'fr' }
 function soak(count) {
   return {
     name: `${count} typed requests on one connection`,
+    harness: { repeatLimit: count },   // the soak sends one command over and over by design
     async run(/** @type {import('playwright').Page} */ page) {
       await ev(page, 'testOnTool', NEXT);
       await ev(page, 'testOnTool', GOTO);
@@ -566,6 +820,7 @@ function soak(count) {
         report.check(`K: every request's distinct calls were dispatched once (${expected} expected, ${got} dispatched)`, got === expected, { expected, got });
         report.check('K: the monitor remembers at most 64 replaced replies', after.retired <= 64, { retired: after.retired });
         report.check('K: the per-request dedupe holds only the calls of the current request', after.firedToolCalls <= 30, { firedToolCalls: after.firedToolCalls });
+        report.check('K: the repeat guard remembers at most 32 calls', after.repeatCalls <= 32, { repeatCalls: after.repeatCalls });
         report.check('K: the boundary keeps a fixed number of fields, and the monitor one reply', after.boundaryFields === before.boundaryFields && (after.replyIds ?? 0) <= 1, { before: before.boundaryFields, after: after.boundaryFields, replyIds: after.replyIds });
       };
     },
@@ -582,20 +837,23 @@ for (const [id, sc] of Object.entries(SCENARIOS)) {
   const wav = BROWSER === 'chromium' ? buildSpeech(/** @type {any} */ (sc).speech ?? [LEAD_S, 30]) : '';
   const spoken = /** @type {any} */ (sc).speech !== undefined;
   if (spoken && BROWSER !== 'chromium') { report.note(`${id}: skipped, a spoken scenario plays recorded speech into Chromium's fake microphone`); continue; }
-  const browser = BROWSER === 'chromium' ? await launchWithSpeech(wav, { headed: HEADED }) : await launchBrowser({ browser: BROWSER, headed: HEADED });
+  // A browser that fails to launch must not leave the test agent behind.
+  const browser = await undoOnThrow(() => (BROWSER === 'chromium' ? launchWithSpeech(wav, { headed: HEADED }) : launchBrowser({ browser: BROWSER, headed: HEADED })), async () => { server.close(); await cleanup(); });
   if (BROWSER === 'firefox') await warmFirefoxMedia(browser);
   const context = await browser.newContext(contextOptions());
   let evs = /** @type {Ev[]} */ ([]);
   let error = null;
   try {
     if (/** @type {any} */ (sc).language) await kaltura.setForcedLanguage({ configId: ids.configId, agentId: ids.agentId, language: /** @type {any} */ (sc).language }, admin.ks);
-    const page = await openHarness(context, origin, { mode: 'avatar' }, { pageErrors, pages: [], network: [] });
+    const page = await openHarness(context, origin, { mode: 'avatar', .../** @type {any} */ (sc).harness }, { pageErrors, pages: [], network: [] });
     const judge = await sc.run(page);
     evs = await framesNow(page);
     await ev(page, 'testDisconnect').catch(() => {});
     await judge(evs);
-    judgeSilence(id, evs);
-    report.note(`${id}: timeline`, timeline(serverView(evs)));
+    if (/** @type {any} */ (sc).harness?.mode !== 'chat') {   // a chat turn has no socket frames
+      judgeSilence(id, evs);
+      report.note(`${id}: timeline`, timeline(serverView(evs)));
+    }
   } catch (err) {
     error = String(/** @type {any} */ (err)?.message || err);
     report.check(`${id}: completed`, false, { error, pageErrors: pageErrors.slice(0, 5) });

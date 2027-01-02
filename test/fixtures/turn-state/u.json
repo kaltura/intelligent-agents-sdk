@@ -1,0 +1,96 @@
+{
+ "scenario": "U",
+ "name": "spoken \"Next slide.\" twice in a row, the second before the avatar answers the first",
+ "capturedFrom": "live-verify-turn-state.mjs",
+ "tools": {
+  "next": "next_slide_2bq8",
+  "goto": "goto_slide_2bq8",
+  "nav": "go_to_2bq8"
+ },
+ "steps": [
+  {
+   "t": 1514,
+   "in": "generatingSpeech",
+   "speechId": "vvR7-approved-permissions"
+  },
+  {
+   "t": 1705,
+   "in": "agentTurnToTalk",
+   "userTranscription": ""
+  },
+  {
+   "t": 1713,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 1723,
+   "in": "stvFinishedGenerating",
+   "speechId": "vvR7-approved-permissions"
+  },
+  {
+   "t": 2460,
+   "in": "stvFinishedTalking"
+  },
+  {
+   "t": 13685,
+   "in": "userStartedTalking"
+  },
+  {
+   "t": 14577,
+   "in": "agent_start_speech",
+   "speechId": "Tj14-transcript-Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 15168,
+   "in": "agent_raw_text",
+   "speechId": "Tj14-transcript-Next slide.",
+   "tool": "next_slide_2bq8 {}"
+  },
+  {
+   "t": 16691,
+   "in": "agent_start_speech",
+   "speechId": "LOSK-transcript-Next slide. Next slide.",
+   "isNewTurn": false
+  },
+  {
+   "t": 17288,
+   "in": "agent_raw_text",
+   "speechId": "LOSK-transcript-Next slide. Next slide.",
+   "tool": "next_slide_2bq8 {}"
+  },
+  {
+   "t": 17833,
+   "in": "generatingSpeech",
+   "speechId": "LOSK-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 17833,
+   "in": "generatingSpeech",
+   "speechId": "LOSK-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 18314,
+   "in": "agent_end_turn",
+   "speechId": "LOSK-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 18316,
+   "in": "agentTurnToTalk",
+   "userTranscription": "Next slide. Next slide."
+  },
+  {
+   "t": 18317,
+   "in": "stvStartedTalking"
+  },
+  {
+   "t": 18481,
+   "in": "stvFinishedGenerating",
+   "speechId": "LOSK-transcript-Next slide. Next slide."
+  },
+  {
+   "t": 20369,
+   "in": "stvFinishedTalking"
+  }
+ ]
+}

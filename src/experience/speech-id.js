@@ -15,6 +15,9 @@ const USER_WORDS = /^[A-Za-z0-9]+-(?:transcript|tap-to-talk)-(.*)$/s;
 /** The user's words in the id of a reply to them, or `null`. @param {unknown} speechId @returns {string|null} */
 export function userWords(speechId) { return typeof speechId === 'string' ? USER_WORDS.exec(speechId)?.[1] ?? null : null; }
 
+/** Words reduced to their letters and digits, in lower case, so punctuation, case and spacing do not count. @param {unknown} words */
+export function plainWords(words) { return String(words ?? '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ''); }
+
 /** One of the server's own lines. @param {unknown} speechId */
 export function isServerLine(speechId) { return typeof speechId === 'string' && SERVER_LINE.test(speechId); }
 
